@@ -1,0 +1,127 @@
+mod MlKem.Demo
+  ## A runnable tour of the library: `cure run lib/demo.cure`.
+  ##
+  ## Shows the three public operations on each parameter set, then
+  ## demonstrates implicit rejection -- the property that makes ML-KEM
+  ## IND-CCA2 secure.
+
+  use Std.Io
+  use Std.List
+  use MlKem.Bits
+  use MlKem
+  use MlKem.Vectors
+
+  ## Entry point for `cure run lib/demo.cure`.
+  fn main() -> Atom =
+    let _: Unit = Std.Io.println("cure-ml-kem -- ML-KEM (FIPS 203) in Cure")
+    let _: Unit = Std.Io.println("")
+    let _: Unit = Std.Io.println(set_report("ML-KEM-512", params512(), ek_512(), dk_512(), m_512()))
+    let _: Unit = Std.Io.println(set_report("ML-KEM-768", params768(), ek_768(), dk_768(), m_768()))
+    let _: Unit = Std.Io.println(set_report("ML-KEM-1024", params1024(), ek_1024(), dk_1024(), m_1024()))
+    let _: Unit = Std.Io.println(rejection_report())
+    :ok
+
+  ## Build one parameter set's size report and round-trip result.
+  fn set_report(name: String, p: MlKem.Kpke.Params, ek: Binary, dk: Binary, m: Binary) -> String =
+    let enc = encapsulate_from(ek, m, p)
+    let k = decapsulate(dk, enc.2, p)
+    let ok = same_bytes?(k, enc.1)
+    let line0 = name <> "\n"
+    let line1 = "  ek        " <> pad_int(size(ek), 5) <> " bytes\n"
+    let line2 = "  dk        " <> pad_int(size(dk), 5) <> " bytes\n"
+    let line3 = "  ct        " <> pad_int(size(enc.2), 5) <> " bytes\n"
+    let line4 = "  shared    " <> hex(enc.1) <> "\n"
+    let line5 = "  roundtrip " <> show_bool(ok) <> "\n"
+    line0 <> line1 <> line2 <> line3 <> line4 <> line5
+
+  ## Build the implicit-rejection report: a tampered ciphertext yields a
+  ## different key, never an error.
+  fn rejection_report() -> String =
+    let p = params512()
+    let keys = keygen_from(ek_seed(), z_seed(), p)
+    let enc = encapsulate_from(keys.1, m_512(), p)
+    let tampered = tamper(enc.2)
+    let good = decapsulate(keys.2, enc.2, p)
+    let bad = decapsulate(keys.2, tampered, p)
+    let line0 = "Implicit rejection (ML-KEM-512)\n"
+    let line1 = "  honest key   " <> hex(good) <> "\n"
+    let line2 = "  tampered key " <> hex(bad) <> "\n"
+    let line3 = "  differs      " <> show_bool(not same_bytes?(good, bad))
+    line0 <> line1 <> line2 <> line3
+
+  ## Flip the low bit of the first ciphertext byte.
+  fn tamper(c: Binary) -> Binary =
+    let bytes = to_bytes(c)
+    pack(set_at(bytes, 0, bit_xor(nth(bytes, 0, 0), 1)))
+
+  ## `erlang:bxor/2`.
+  @extern(:erlang, :bxor, 2)
+  local fn bit_xor(a: Int, b: Int) -> Int
+
+  ## A fixed 32-byte seed for the demo key pair.
+  fn ek_seed() -> Binary = pack(seed_bytes(1, 0))
+
+  ## A second fixed 32-byte seed.
+  fn z_seed() -> Binary = pack(seed_bytes(2, 0))
+
+  ## Deterministic seed bytes: (s * 7 + i * 13) mod 256.
+  local fn seed_bytes(s: Int, i: Int) -> List(Int) =
+    pickup
+      i >= 32 -> []
+      else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
+
+  ## Lowercase hex of the first 16 bytes of `b`, then an ellipsis.
+  fn hex(b: Binary) -> String = hex_bytes(take(to_bytes(b), 16)) <> "..."
+
+  ## Hex of a byte list.
+  local fn hex_bytes(xs: List(Int)) -> String =
+    match xs
+      [] -> ""
+      [x | rest] -> hex_byte(x) <> hex_bytes(rest)
+
+  ## Two lowercase hex digits for one byte.
+  local fn hex_byte(x: Int) -> String =
+    let hi = x / 16
+    let lo = x % 16
+    hex_digit(hi) <> hex_digit(lo)
+
+  ## One lowercase hex digit.
+  local fn hex_digit(d: Int) -> String =
+    pickup
+      d == 0 -> "0"
+      d == 1 -> "1"
+      d == 2 -> "2"
+      d == 3 -> "3"
+      d == 4 -> "4"
+      d == 5 -> "5"
+      d == 6 -> "6"
+      d == 7 -> "7"
+      d == 8 -> "8"
+      d == 9 -> "9"
+      d == 10 -> "a"
+      d == 11 -> "b"
+      d == 12 -> "c"
+      d == 13 -> "d"
+      d == 14 -> "e"
+      else -> "f"
+
+  ## `true`/`false` as text.
+  fn show_bool(b: Bool) -> String =
+    pickup
+      b -> "ok"
+      else -> "FAILED"
+
+  ## Right-align `n` in a field of `width` characters.
+  fn pad_int(n: Int, width: Int) -> String =
+    let s = Std.String.from_int(n)
+    let pad = width - length_of_text(s)
+    spaces(pad) <> s
+
+  ## Number of characters in a string.
+  local fn length_of_text(s: String) -> Int = length(Std.String.characters(s))
+
+  ## `n` spaces.
+  local fn spaces(n: Int) -> String =
+    pickup
+      n <= 0 -> ""
+      else   -> " " <> spaces(n - 1)

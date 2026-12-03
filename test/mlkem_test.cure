@@ -1,0 +1,193 @@
+mod MlKem.Test
+  use Std.Test
+  use Std.List
+  use MlKem.Bits
+  use MlKem
+
+  ## A deterministic 32-byte seed: byte i is (s * 7 + i * 13) mod 256.
+  fn seed(s: Int) -> Binary = pack(seed_bytes(s, 0))
+
+  local fn seed_bytes(s: Int, i: Int) -> List(Int) =
+    pickup
+      i >= 32 -> []
+      else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
+
+  ## Flip one bit of byte `idx` of `b`.
+  fn flip_bit(b: Binary, idx: Int) -> Binary =
+    let bytes = to_bytes(b)
+    let old = nth(bytes, idx, 0)
+    pack(set_at(bytes, idx, bit_xor(old, 1)))
+
+  ## Local bitwise XOR, so the test does not depend on `MlKem.Bits`'s name.
+  @extern(:erlang, :bxor, 2)
+  local fn bit_xor(a: Int, b: Int) -> Int
+
+  # -- Key sizes --------------------------------------------------------------
+
+  fn test_ek_bytes_512() -> Unit = Std.Test.assert_eq(ek_bytes(params512()), 800)
+
+  fn test_ek_bytes_768() -> Unit = Std.Test.assert_eq(ek_bytes(params768()), 1184)
+
+  fn test_ek_bytes_1024() -> Unit = Std.Test.assert_eq(ek_bytes(params1024()), 1568)
+
+  fn test_dk_bytes_512() -> Unit = Std.Test.assert_eq(dk_bytes(params512()), 1632)
+
+  fn test_dk_bytes_768() -> Unit = Std.Test.assert_eq(dk_bytes(params768()), 2400)
+
+  fn test_dk_bytes_1024() -> Unit = Std.Test.assert_eq(dk_bytes(params1024()), 3168)
+
+  fn test_ct_bytes_512() -> Unit = Std.Test.assert_eq(ct_bytes(params512()), 768)
+
+  fn test_ct_bytes_768() -> Unit = Std.Test.assert_eq(ct_bytes(params768()), 1088)
+
+  fn test_ct_bytes_1024() -> Unit = Std.Test.assert_eq(ct_bytes(params1024()), 1568)
+
+  # -- Generated key sizes ----------------------------------------------------
+
+  fn test_keygen_ek_size_512() -> Unit =
+    let keys = keygen_from(seed(1), seed(2), params512())
+    Std.Test.assert_eq(size(keys.1), 800)
+
+  fn test_keygen_dk_size_512() -> Unit =
+    let keys = keygen_from(seed(1), seed(2), params512())
+    Std.Test.assert_eq(size(keys.2), 1632)
+
+  fn test_keygen_ek_size_768() -> Unit =
+    let keys = keygen_from(seed(3), seed(4), params768())
+    Std.Test.assert_eq(size(keys.1), 1184)
+
+  fn test_keygen_dk_size_1024() -> Unit =
+    let keys = keygen_from(seed(5), seed(6), params1024())
+    Std.Test.assert_eq(size(keys.2), 3168)
+
+  # -- Encapsulation ----------------------------------------------------------
+
+  fn test_encaps_key_size() -> Unit =
+    let keys = keygen_from(seed(7), seed(8), params512())
+    let enc = encapsulate_from(keys.1, seed(9), params512())
+    Std.Test.assert_eq(size(enc.1), 32)
+
+  fn test_encaps_ct_size_512() -> Unit =
+    let keys = keygen_from(seed(10), seed(11), params512())
+    let enc = encapsulate_from(keys.1, seed(12), params512())
+    Std.Test.assert_eq(size(enc.2), 768)
+
+  fn test_encaps_ct_size_768() -> Unit =
+    let keys = keygen_from(seed(13), seed(14), params768())
+    let enc = encapsulate_from(keys.1, seed(15), params768())
+    Std.Test.assert_eq(size(enc.2), 1088)
+
+  fn test_encaps_ct_size_1024() -> Unit =
+    let keys = keygen_from(seed(16), seed(17), params1024())
+    let enc = encapsulate_from(keys.1, seed(18), params1024())
+    Std.Test.assert_eq(size(enc.2), 1568)
+
+  # -- The core property: both sides agree ------------------------------------
+
+  fn test_roundtrip_512() -> Unit =
+    let p = params512()
+    let keys = keygen_from(seed(20), seed(21), p)
+    let enc = encapsulate_from(keys.1, seed(22), p)
+    let k = decapsulate(keys.2, enc.2, p)
+    Std.Test.assert_eq(to_bytes(k), to_bytes(enc.1))
+
+  fn test_roundtrip_768() -> Unit =
+    let p = params768()
+    let keys = keygen_from(seed(23), seed(24), p)
+    let enc = encapsulate_from(keys.1, seed(25), p)
+    let k = decapsulate(keys.2, enc.2, p)
+    Std.Test.assert_eq(to_bytes(k), to_bytes(enc.1))
+
+  fn test_roundtrip_1024() -> Unit =
+    let p = params1024()
+    let keys = keygen_from(seed(26), seed(27), p)
+    let enc = encapsulate_from(keys.1, seed(28), p)
+    let k = decapsulate(keys.2, enc.2, p)
+    Std.Test.assert_eq(to_bytes(k), to_bytes(enc.1))
+
+  # -- Determinism ------------------------------------------------------------
+
+  fn test_keygen_deterministic() -> Unit =
+    let a = keygen_from(seed(30), seed(31), params512())
+    let b = keygen_from(seed(30), seed(31), params512())
+    Std.Test.assert_eq(to_bytes(a.1), to_bytes(b.1))
+
+  fn test_encaps_deterministic() -> Unit =
+    let keys = keygen_from(seed(32), seed(33), params512())
+    let a = encapsulate_from(keys.1, seed(34), params512())
+    let b = encapsulate_from(keys.1, seed(34), params512())
+    Std.Test.assert_eq(to_bytes(a.1), to_bytes(b.1))
+
+  ## A different message gives a different shared secret.
+  fn test_encaps_message_sensitive() -> Unit =
+    let keys = keygen_from(seed(35), seed(36), params512())
+    let a = encapsulate_from(keys.1, seed(37), params512())
+    let b = encapsulate_from(keys.1, seed(38), params512())
+    Std.Test.assert(to_bytes(a.1) != to_bytes(b.1))
+
+  # -- Implicit rejection -----------------------------------------------------
+
+  ## A ciphertext with one flipped bit must not yield the real key.
+  fn test_implicit_rejection_512() -> Unit =
+    let p = params512()
+    let keys = keygen_from(seed(40), seed(41), p)
+    let enc = encapsulate_from(keys.1, seed(42), p)
+    let bad = flip_bit(enc.2, 0)
+    let k = decapsulate(keys.2, bad, p)
+    Std.Test.assert(to_bytes(k) != to_bytes(enc.1))
+
+  ## A flipped bit late in the ciphertext is also rejected.
+  fn test_implicit_rejection_tail() -> Unit =
+    let p = params768()
+    let keys = keygen_from(seed(43), seed(44), p)
+    let enc = encapsulate_from(keys.1, seed(45), p)
+    let bad = flip_bit(enc.2, size(enc.2) - 1)
+    let k = decapsulate(keys.2, bad, p)
+    Std.Test.assert(to_bytes(k) != to_bytes(enc.1))
+
+  ## Rejection is deterministic: the same bad ciphertext gives the same key.
+  fn test_implicit_rejection_deterministic() -> Unit =
+    let p = params512()
+    let keys = keygen_from(seed(46), seed(47), p)
+    let enc = encapsulate_from(keys.1, seed(48), p)
+    let bad = flip_bit(enc.2, 5)
+    Std.Test.assert_eq(to_bytes(decapsulate(keys.2, bad, p)),
+                       to_bytes(decapsulate(keys.2, bad, p)))
+
+  ## Two different bad ciphertexts give two different rejection keys.
+  fn test_implicit_rejection_distinct() -> Unit =
+    let p = params512()
+    let keys = keygen_from(seed(49), seed(50), p)
+    let enc = encapsulate_from(keys.1, seed(51), p)
+    let bad1 = flip_bit(enc.2, 0)
+    let bad2 = flip_bit(enc.2, 1)
+    Std.Test.assert(to_bytes(decapsulate(keys.2, bad1, p)) !=
+                    to_bytes(decapsulate(keys.2, bad2, p)))
+
+  ## Decapsulating under the wrong key does not recover the secret.
+  fn test_wrong_key_rejected() -> Unit =
+    let p = params512()
+    let k1 = keygen_from(seed(52), seed(53), p)
+    let k2 = keygen_from(seed(54), seed(55), p)
+    let enc = encapsulate_from(k1.1, seed(56), p)
+    Std.Test.assert(to_bytes(decapsulate(k2.2, enc.2, p)) != to_bytes(enc.1))
+
+  # -- Randomised entry points ------------------------------------------------
+
+  ## The CSPRNG-backed keygen produces a well-formed key pair.
+  fn test_random_keygen() -> Unit =
+    let keys = keygen(params512())
+    Std.Test.assert_eq(size(keys.1), 800)
+
+  ## A full randomised round trip agrees on the shared secret.
+  fn test_random_roundtrip() -> Unit =
+    let p = params512()
+    let keys = keygen(p)
+    let enc = encapsulate(keys.1, p)
+    Std.Test.assert_eq(to_bytes(decapsulate(keys.2, enc.2, p)), to_bytes(enc.1))
+
+  ## Two randomised key generations differ.
+  fn test_random_keygen_distinct() -> Unit =
+    let a = keygen(params512())
+    let b = keygen(params512())
+    Std.Test.assert(to_bytes(a.1) != to_bytes(b.1))

@@ -1,0 +1,231 @@
+mod MlKem.Ntt
+  ## The Number-Theoretic Transform over `Z_q[x] / (x^256 + 1)`.
+  ##
+  ## ML-KEM multiplies elements of the ring `R_q = Z_q[x]/(x^256 + 1)`.
+  ## Direct schoolbook multiplication costs 256^2 = 65536 coefficient
+  ## products; the NTT turns it into 256 pointwise products plus two
+  ## transforms. FIPS 203 Section 4.3 specifies the transform as a
+  ## 7-level Cooley-Tukey decimation-in-time butterfly network using the
+  ## 128 primitive 256-th roots of unity that exist in `Z_3329`.
+  ##
+  ## ## Representation
+  ##
+  ## A polynomial is a `List(Int)` of 256 coefficients, each in `[0, q)`.
+  ## The transform is *not* normalised (no division by 256) and it is
+  ## applied in the "bit-reversed" order that FIPS 203 fixes, so
+  ## `ntt` followed by `inv_ntt` returns the input scaled by 256.
+  ## `poly_mul` therefore divides by 256 at the end.
+  ##
+  ## ## Zeta table
+  ##
+  ## `zeta = 17` is the smallest primitive 256-th root of unity mod 3329
+  ## (`17^256 = 1`, `17^128 = -1`). FIPS 203's `zetas` table is
+  ## `zeta^BitRev7(i)` for `i` in `0..127`, which this module derives at
+  ## runtime with `ModQ.pow` rather than hard-coding 128 constants.
+
+  use Std.List
+  use MlKem.ModQ
+  use MlKem.Bits
+
+  ## The ring degree: `x^256 + 1`.
+  fn n() -> Int = 256
+
+  ## The primitive 256-th root of unity mod q.
+  fn zeta() -> Int = 17
+
+  ## Bit-reverse a 7-bit index. FIPS 203 uses this to order the zeta table.
+  fn bit_rev7(i: Int) -> Int =
+    let b0 = field(i, 0, 1)
+    let b1 = field(i, 1, 2)
+    let b2 = field(i, 2, 3)
+    let b3 = field(i, 3, 4)
+    let b4 = field(i, 4, 5)
+    let b5 = field(i, 5, 6)
+    let b6 = field(i, 6, 7)
+    shift_left(b0, 6) + shift_left(b1, 5) + shift_left(b2, 4)
+      + shift_left(b3, 3) + shift_left(b4, 2) + shift_left(b5, 1) + b6
+
+  ## The full 128-entry zeta table: `zetas[i] = zeta^BitRev7(i)`.
+  fn zetas() -> List(Int) = zetas_from(0)
+
+  ## Worker for `zetas/0`.
+  local fn zetas_from(i: Int) -> List(Int) =
+    pickup
+      i >= 128 -> []
+      else     -> [pow(zeta(), bit_rev7(i)) | zetas_from(i + 1)]
+
+  ## The 128-entry inverse-zeta table, in the order FIPS 203 Algorithm 10
+  ## consumes it: `inv_zetas[i] = zetas[127 - i]`.
+  ##
+  ## The inverse transform walks the *forward* root table backwards. The
+  ## inverse butterfly already negates the difference (`b - a` rather than
+  ## `a - b`), which is what turns `zeta` into `zeta^-1`; re-inverting each
+  ## root here as well would double the negation and break the round trip.
+  fn inv_zetas() -> List(Int) = inv_zetas_from(0)
+
+  ## Worker for `inv_zetas/0`.
+  local fn inv_zetas_from(i: Int) -> List(Int) =
+    pickup
+      i >= 128 -> []
+      else     -> [pow(zeta(), bit_rev7(127 - i)) | inv_zetas_from(i + 1)]
+
+  ## Look up entry `i` of the zeta table.
+  fn zeta_at(zs: List(Int), i: Int) -> Int = nth(zs, i, 1)
+
+  # -- Forward NTT ------------------------------------------------------------
+
+  ## Forward NTT (FIPS 203 Algorithm 9), over a coefficient list.
+  ##
+  ## Seven stages, `len` running 128, 64, ..., 2 (decimation in frequency).
+  ## `k` is a running index into the zeta table that starts at 1 and advances
+  ## by the block count at each stage; across the seven stages it consumes
+  ## exactly entries 1..127. The output is in bit-reversed order.
+  fn ntt(f: List(Int)) -> List(Int) = ntt_levels(f, zetas(), 128, 1)
+
+  ## Worker: `len` halves at each stage, `k` advances by the block count.
+  local fn ntt_levels(f: List(Int), zs: List(Int), len: Int, k: Int) -> List(Int) =
+    pickup
+      len < 2 -> f
+      else ->
+        let blocks = 256 / (2 * len)
+        let f2 = ntt_pass(f, zs, len, k, 0)
+        ntt_levels(f2, zs, len / 2, k + blocks)
+
+  ## One stage of butterflies. `start` walks the block starts; the block
+  ## index `start / (2 * len)` selects the root `k + blk`.
+  local fn ntt_pass(f: List(Int), zs: List(Int), len: Int, k: Int, start: Int) -> List(Int) =
+    pickup
+      start >= 256 -> f
+      else ->
+        let blk = start / (2 * len)
+        let z = zeta_at(zs, k + blk)
+        let f2 = ntt_butterflies(f, z, start, 0, len)
+        ntt_pass(f2, zs, len, k, start + 2 * len)
+
+  ## The `len` butterflies inside one block, `j` in `[0, len)`.
+  local fn ntt_butterflies(f: List(Int), z: Int, start: Int, j: Int, len: Int) -> List(Int) =
+    pickup
+      j >= len -> f
+      else ->
+        let i = start + j
+        let a = nth(f, i, 0)
+        let b = nth(f, i + len, 0)
+        let t = mul(z, b)
+        let f2 = set_at(f, i + len, sub(a, t))
+        ntt_butterflies(set_at(f2, i, add(a, t)), z, start, j + 1, len)
+
+  # -- Inverse NTT ------------------------------------------------------------
+
+  ## Inverse NTT (FIPS 203 Algorithm 10). Returns the input scaled by 128;
+  ## callers that need the true inverse multiply by `inv(128)`.
+  fn inv_ntt(f: List(Int)) -> List(Int) = inv_ntt_levels(f, zetas(), 2, 127)
+
+  ## Worker: `len` doubles 2 -> 128 while `k` descends through `zetas`.
+  ##
+  ## FIPS 203 Algorithm 10 starts `k` at 127 and decrements it by the block
+  ## count at each stage. It reads the *forward* zeta table, not a reversed
+  ## one: the inverse butterfly already negates the difference (`b - a`
+  ## instead of `a - b`), which is what inverts the root.
+  local fn inv_ntt_levels(f: List(Int), zs: List(Int), len: Int, k: Int) -> List(Int) =
+    pickup
+      len > 128 -> f
+      else ->
+        let blocks = 256 / (2 * len)
+        let f2 = inv_ntt_pass(f, zs, len, k, 0)
+        inv_ntt_levels(f2, zs, len * 2, k - blocks)
+
+  ## One inverse stage. `start` walks the block starts; block `blk` uses the
+  ## root `zs[k - blk]`.
+  local fn inv_ntt_pass(f: List(Int), zs: List(Int), len: Int, k: Int, start: Int) -> List(Int) =
+    pickup
+      start >= 256 -> f
+      else ->
+        let blk = start / (2 * len)
+        let z = zeta_at(zs, k - blk)
+        let f2 = inv_ntt_butterflies(f, z, start, 0, len)
+        inv_ntt_pass(f2, zs, len, k, start + 2 * len)
+
+  ## The `len` inverse butterflies inside one block.
+  local fn inv_ntt_butterflies(f: List(Int), z: Int, start: Int, j: Int, len: Int) -> List(Int) =
+    pickup
+      j >= len -> f
+      else ->
+        let i = start + j
+        let a = nth(f, i, 0)
+        let b = nth(f, i + len, 0)
+        let s = add(a, b)
+        let t = mul(z, sub(b, a))
+        let f2 = set_at(f, i, s)
+        inv_ntt_butterflies(set_at(f2, i + len, t), z, start, j + 1, len)
+
+  # -- Pointwise multiplication ----------------------------------------------
+
+  ## `gamma_i = zeta^(2 * BitRev7(i) + 1)`, the odd power of `zeta` that
+  ## `MultiplyNTTs` pairs with base-2 index `i`.
+  ##
+  ## The NTT-domain array is a list of 128 *pairs*, each standing for a
+  ## quadratic `c0 + c1 * x` modulo `x^2 - gamma_i`. Multiplying two such
+  ## quadratics needs `gamma_i`, so a plain coefficient-wise product is
+  ## wrong here (it silently drops the `x` term).
+  fn gamma(i: Int) -> Int = pow(zeta(), 2 * bit_rev7(i) + 1)
+
+  ## `MultiplyNTTs` (FIPS 203 Algorithm 11): multiply two NTT-domain
+  ## polynomials pair by pair.
+  ##
+  ## For each pair index `i` with `g = gamma(i)`:
+  ##
+  ##     c0 = a0*b0 + a1*b1*g
+  ##     c1 = a0*b1 + a1*b0
+  ##
+  ## Both operands must have 256 coefficients (128 pairs).
+  fn pointwise(a: List(Int), b: List(Int)) -> List(Int) =
+    pointwise_pairs(a, b, 0)
+
+  ## Worker for `pointwise/2`, one pair per step.
+  local fn pointwise_pairs(a: List(Int), b: List(Int), i: Int) -> List(Int) =
+    pickup
+      i >= 128 -> []
+      else ->
+        let a0 = nth(a, 2 * i, 0)
+        let a1 = nth(a, 2 * i + 1, 0)
+        let b0 = nth(b, 2 * i, 0)
+        let b1 = nth(b, 2 * i + 1, 0)
+        let g = gamma(i)
+        let c0 = add(mul(a0, b0), mul(mul(a1, b1), g))
+        let c1 = add(mul(a0, b1), mul(a1, b0))
+        [c0, c1 | pointwise_pairs(a, b, i + 1)]
+
+  ## Full polynomial multiplication in `R_q`: NTT both operands,
+  ## multiply with `MultiplyNTTs`, inverse-transform, then scale by
+  ## `128^-1`.
+  ##
+  ## FIPS 203's `NTT^-1` runs seven butterfly stages (`len` 2 -> 128), so the
+  ## un-normalised inverse is the true inverse times `128`, not `256`. The
+  ## normalisation constant is therefore `3303 = 128^-1 mod 3329`, which is
+  ## exactly what the standard's own `NTT^-1` multiplies by.
+  fn poly_mul(a: List(Int), b: List(Int)) -> List(Int) =
+    let prod = pointwise(ntt(a), ntt(b))
+    scale(inv_ntt(prod), inv(128))
+
+  ## Multiply every coefficient by `k` in `Z_q`.
+  fn scale(f: List(Int), k: Int) -> List(Int) = map(f, fn(x) -> mul(x, k))
+
+  ## Add two polynomials coefficient-wise in `Z_q`.
+  fn poly_add(a: List(Int), b: List(Int)) -> List(Int) =
+    zip_with(a, b, fn(x) -> fn(y) -> add(x, y))
+
+  ## Subtract two polynomials coefficient-wise in `Z_q`.
+  fn poly_sub(a: List(Int), b: List(Int)) -> List(Int) =
+    zip_with(a, b, fn(x) -> fn(y) -> sub(x, y))
+
+  ## The zero polynomial.
+  fn zero() -> List(Int) = zeros(256)
+
+  ## A list of `count` zeros.
+  fn zeros(count: Int) -> List(Int) = zeros_from(0, count)
+
+  ## Worker for `zeros/1`.
+  local fn zeros_from(i: Int, count: Int) -> List(Int) =
+    pickup
+      i >= count -> []
+      else       -> [0 | zeros_from(i + 1, count)]

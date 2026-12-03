@@ -1,0 +1,151 @@
+mod MlKem.Sample
+  ## Deterministic sampling for ML-KEM: XOF expansion and noise.
+  ##
+  ## FIPS 203 derives every random object from a 32-byte seed through
+  ## SHAKE128/SHAKE256 (the `H` and `G` functions and the `XOF` used by
+  ## `SampleNTT`) or through `PRF_eta` (SHAKE256 with a one-byte domain
+  ## separation prefix).
+  ##
+  ## ## Determinism
+  ##
+  ## The hash primitives are reached through `@extern` on the BEAM's
+  ## `:crypto` module, which is deterministic for a fixed input. Everything
+  ## above them -- rejection sampling, the CBD bit walk -- is pure Cure, so
+  ## the same seed always yields the same polynomial.
+  ##
+  ## ## Not a CSPRNG
+  ##
+  ## `SampleNTT` is *not* a random oracle over arbitrary input; it is the
+  ## specific rejection sampler FIPS 203 defines. Do not reuse it as a
+  ## general-purpose generator.
+
+  use Std.List
+  use MlKem.ModQ
+  use MlKem.Bits
+  use MlKem.Poly
+
+  # -- Hash primitives --------------------------------------------------------
+  #
+  # `:crypto` dispatches on a type atom, which `@extern` cannot express (its
+  # signature is a fixed arity of typed parameters). Each primitive is
+  # therefore bound to the generic BIF and wrapped in a Cure function that
+  # supplies the atom.
+
+  ## `crypto:hash_xof/3` -- the generic XOF entry point.
+  @extern(:crypto, :hash_xof, 3)
+  local fn hash_xof_raw(kind: Atom, data: Binary, outlen: Int) -> Binary
+
+  ## `crypto:hash/2` -- the generic fixed-size digest entry point.
+  @extern(:crypto, :hash, 2)
+  local fn hash_raw(kind: Atom, data: Binary) -> Binary
+
+  ## SHAKE128 with `outlen` bytes of output.
+  ##
+  ## `crypto:hash_xof/3` measures its third argument in **bits**, so the
+  ## byte count is multiplied by 8 here.
+  fn shake128(input: Binary, outlen: Int) -> Binary = hash_xof_raw(:shake128, input, 8 * outlen)
+
+  ## SHAKE256 with `outlen` bytes of output.
+  fn shake256(input: Binary, outlen: Int) -> Binary = hash_xof_raw(:shake256, input, 8 * outlen)
+
+  ## SHA3-256 of `input` -- FIPS 203's `H`.
+  fn sha3_256(input: Binary) -> Binary = hash_raw(:sha3_256, input)
+
+  ## SHA3-512 of `input` -- FIPS 203's `G`.
+  fn sha3_512(input: Binary) -> Binary = hash_raw(:sha3_512, input)
+
+  # -- FIPS 203 named functions ----------------------------------------------
+
+  ## `H(s) = SHA3-256(s)`, 32 bytes.
+  fn h(s: Binary) -> Binary = sha3_256(s)
+
+  ## `G(s) = SHA3-512(s)`, 64 bytes.
+  fn g(s: Binary) -> Binary = sha3_512(s)
+
+  ## `J(s) = SHAKE256(s, 32)`, the implicit-rejection hash.
+  fn j(s: Binary) -> Binary = shake256(s, 32)
+
+  ## `PRF_eta(s, b) = SHAKE256(s || b, 64 * eta)`.
+  ##
+  ## `b` is a single byte domain separator; the result is `64 * eta` bytes,
+  ## exactly enough for one CBD sample of a polynomial.
+  fn prf(s: Binary, b: Int, eta: Int) -> Binary =
+    shake256(cat(s, pack([mask(b, 8)])), 64 * eta)
+
+  ## `XOF(rho, i, j) = SHAKE128(rho || i || j, outlen)`.
+  ##
+  ## The matrix entry `A[i][j]` is sampled by expanding `rho` with the two
+  ## index bytes appended. The output length is unbounded in the standard;
+  ## this library asks for a fixed generous window and lets the rejection
+  ## sampler consume what it needs.
+  fn xof(rho: Binary, i: Int, j: Int, outlen: Int) -> Binary =
+    shake128(cat(rho, pack([mask(i, 8), mask(j, 8)])), outlen)
+
+  # -- SampleNTT (FIPS 203 Algorithm 7) --------------------------------------
+
+  ## `SampleNTT(B)`: rejection-sample a uniform element of `R_q` from a byte
+  ## stream.
+  ##
+  ## Each step reads three bytes, splits them into two 12-bit candidates
+  ## `d1`, `d2`, and keeps each candidate strictly below `q`. The loop runs
+  ## until 256 coefficients have been accepted.
+  fn sample_ntt(stream: Binary) -> List(Int) =
+    sample_ntt_from(stream, 0, [])
+
+  ## Worker for `sample_ntt/1`; `pos` is the byte offset.
+  local fn sample_ntt_from(stream: Binary, pos: Int, acc: List(Int)) -> List(Int) =
+    pickup
+      length(acc) >= 256 -> take(acc, 256)
+      else ->
+        let d1 = bit_or(at(stream, pos), shift_left(mask(at(stream, pos + 1), 4), 8))
+        let d2 = bit_or(shift_right(at(stream, pos + 1), 4), shift_left(at(stream, pos + 2), 4))
+        let acc2 = accept_if_below(d1, acc)
+        let acc3 = accept_if_below(d2, acc2)
+        sample_ntt_from(stream, pos + 3, acc3)
+
+  ## Append `d` to `acc` when `d < q`, otherwise leave `acc` alone.
+  local fn accept_if_below(d: Int, acc: List(Int)) -> List(Int) =
+    pickup
+      d < 3329 -> append(acc, [d])
+      else     -> acc
+
+  ## `SampleNTT` for matrix entry `(i, j)` of a seed `rho`.
+  ##
+  ## The byte window is sized generously (512 three-byte groups) because
+  ## rejection sampling consumes a variable number of bytes; 256 accepted
+  ## coefficients need at most 512 groups in the worst case, so this is a
+  ## safe upper bound.
+  fn sample_matrix_entry(rho: Binary, i: Int, j: Int) -> List(Int) =
+    sample_ntt(xof(rho, i, j, 3 * 512))
+
+  # -- SamplePolyCBD (FIPS 203 Algorithm 8) ----------------------------------
+
+  ## `SamplePolyCBD_eta(B)`: centred binomial distribution over `{0,1}^(64*eta)`.
+  ##
+  ## For each of 256 coefficients, sum `eta` bits from one half of the input
+  ## and `eta` bits from the other, then take the difference in `Z_q`.
+  fn sample_cbd(bytes: Binary, eta: Int) -> List(Int) =
+    cbd_coeffs(bytes, eta, 0)
+
+  ## Worker for `sample_cbd/2`.
+  local fn cbd_coeffs(bytes: Binary, eta: Int, i: Int) -> List(Int) =
+    pickup
+      i >= 256 -> []
+      else ->
+        let a = bit_sum(bytes, 2 * i * eta, eta)
+        let b = bit_sum(bytes, (2 * i + 1) * eta, eta)
+        [mod_q(a - b) | cbd_coeffs(bytes, eta, i + 1)]
+
+  ## Sum `count` consecutive bits starting at absolute bit offset `pos`.
+  local fn bit_sum(bytes: Binary, pos: Int, count: Int) -> Int =
+    pickup
+      count <= 0 -> 0
+      else       -> bit_at(bytes, pos) + bit_sum(bytes, pos + 1, count - 1)
+
+  ## The bit at absolute bit offset `pos`, little-endian within each byte.
+  local fn bit_at(bytes: Binary, pos: Int) -> Int =
+    mask(shift_right(at(bytes, pos / 8), pos % 8), 1)
+
+  ## `SamplePolyCBD_eta` driven by `PRF_eta(s, b)`.
+  fn sample_poly_cbd(s: Binary, b: Int, eta: Int) -> List(Int) =
+    sample_cbd(prf(s, b, eta), eta)

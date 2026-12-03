@@ -1,0 +1,72 @@
+mod MlKem.Sample.Test
+  use Std.Test
+  use Std.List
+  use MlKem.Bits
+  use MlKem.ModQ
+  use MlKem.Sample
+
+  ## "abc" as a byte string.
+  fn abc() -> Binary = pack([97, 98, 99])
+
+  ## SHA3-256("abc") from the NIST test vectors.
+  fn sha3_256_abc() -> List(Int) = [58, 152, 93, 167, 79, 226, 37, 178, 4, 92, 23, 45, 107, 211, 144, 189, 133, 95, 8, 110, 62, 157, 82, 91, 70, 191, 226, 69, 17, 67, 21, 50]
+
+  fn test_h_length() -> Unit = Std.Test.assert_eq(size(h(abc())), 32)
+
+  fn test_g_length() -> Unit = Std.Test.assert_eq(size(g(abc())), 64)
+
+  fn test_j_length() -> Unit = Std.Test.assert_eq(size(j(abc())), 32)
+
+  ## SHA3-256("abc") must match the published digest.
+  fn test_h_abc_vector() -> Unit =
+    Std.Test.assert_eq(to_bytes(h(abc())), sha3_256_abc())
+
+  ## SHAKE128("abc", 4) = 5881092D.
+  fn test_shake128_abc() -> Unit =
+    Std.Test.assert_eq(to_bytes(shake128(abc(), 4)), [88, 129, 9, 45])
+
+  fn test_hash_deterministic() -> Unit =
+    Std.Test.assert_eq(to_bytes(h(abc())), to_bytes(h(abc())))
+
+  fn test_prf_length_eta2() -> Unit =
+    Std.Test.assert_eq(size(prf(abc(), 0, 2)), 128)
+
+  fn test_prf_length_eta3() -> Unit =
+    Std.Test.assert_eq(size(prf(abc(), 0, 3)), 192)
+
+  ## PRF separates domains: different `b` gives different output.
+  fn test_prf_domain_separation() -> Unit =
+    Std.Test.assert(to_bytes(prf(abc(), 0, 2)) != to_bytes(prf(abc(), 1, 2)))
+
+  ## SampleNTT always yields 256 coefficients.
+  fn test_sample_ntt_length() -> Unit =
+    let stream = xof(pack([1, 2, 3]), 0, 0, 3 * 512)
+    Std.Test.assert_eq(length(sample_ntt(stream)), 256)
+
+  ## Every sampled coefficient is a reduced residue.
+  fn test_sample_ntt_in_range() -> Unit =
+    let stream = xof(pack([9, 9, 9]), 1, 2, 3 * 512)
+    Std.Test.assert(all(sample_ntt(stream), fn(c) -> c >= 0 and c < 3329))
+
+  ## Sampling is deterministic in its seed.
+  fn test_sample_ntt_deterministic() -> Unit =
+    let s = xof(pack([4, 5, 6]), 0, 1, 3 * 512)
+    Std.Test.assert_eq(sample_ntt(s), sample_ntt(s))
+
+  ## Different matrix coordinates give different polynomials.
+  fn test_matrix_entries_differ() -> Unit =
+    let rho = pack([7, 7, 7])
+    Std.Test.assert(sample_matrix_entry(rho, 0, 0) != sample_matrix_entry(rho, 0, 1))
+
+  ## CBD_2 coefficients lie in {0, 1, 2, q-2, q-1}.
+  fn test_cbd_eta2_support() -> Unit =
+    let p = sample_poly_cbd(pack([1, 2, 3, 4]), 0, 2)
+    Std.Test.assert(all(p, fn(c) -> c == 0 or c == 1 or c == 2 or c == 3327 or c == 3328))
+
+  ## CBD_3 coefficients lie in {0..3, q-3..q-1}.
+  fn test_cbd_eta3_support() -> Unit =
+    let p = sample_poly_cbd(pack([1, 2, 3, 4]), 0, 3)
+    Std.Test.assert(all(p, fn(c) -> c <= 3 or c >= 3326))
+
+  fn test_cbd_length() -> Unit =
+    Std.Test.assert_eq(length(sample_poly_cbd(pack([1, 2]), 0, 2)), 256)

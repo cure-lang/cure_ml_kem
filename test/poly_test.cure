@@ -1,0 +1,114 @@
+mod MlKem.Poly.Test
+  use Std.Test
+  use Std.List
+  use MlKem.ModQ
+  use MlKem.Bits
+  use MlKem.Poly
+
+  ## A deterministic sample polynomial.
+  fn sample(seed: Int) -> List(Int) = sample_from(seed, 0)
+
+  local fn sample_from(seed: Int, i: Int) -> List(Int) =
+    pickup
+      i >= 256 -> []
+      else     -> [mod_q(seed * 31 + i * 17 + i * i) | sample_from(seed, i + 1)]
+
+  fn test_degree() -> Unit = Std.Test.assert_eq(degree(), 256)
+
+  fn test_zero_length() -> Unit = Std.Test.assert_eq(length(zero()), 256)
+
+  fn test_zero_all_zero() -> Unit = Std.Test.assert(in_range?(zero()))
+
+  fn test_constant() -> Unit = Std.Test.assert_eq(nth(constant(7), 200, 0), 7)
+
+  fn test_monomial() -> Unit = Std.Test.assert_eq(nth(monomial(5), 5, 0), 1)
+
+  fn test_is_canonical() -> Unit = Std.Test.assert(is_canonical?(sample(1)))
+
+  fn test_in_range() -> Unit = Std.Test.assert(in_range?(sample(2)))
+
+  fn test_byte_length_12() -> Unit = Std.Test.assert_eq(byte_length(12), 384)
+
+  fn test_byte_length_10() -> Unit = Std.Test.assert_eq(byte_length(10), 320)
+
+  fn test_byte_length_4() -> Unit = Std.Test.assert_eq(byte_length(4), 128)
+
+  fn test_byte_length_1() -> Unit = Std.Test.assert_eq(byte_length(1), 32)
+
+  ## Encode_12 then Decode_12 is the identity on in-range polynomials.
+  fn test_encode12_roundtrip() -> Unit =
+    let f = sample(3)
+    Std.Test.assert_eq(decode12(encode12(f)), f)
+
+  fn test_encode12_size() -> Unit =
+    Std.Test.assert_eq(size(encode12(sample(4))), 384)
+
+  ## ByteEncode_12 / ByteDecode_12 round-trip.
+  fn test_byte_encode12_roundtrip() -> Unit =
+    let f = sample(5)
+    Std.Test.assert_eq(byte_decode(byte_encode(f, 12), 12), f)
+
+  ## ByteEncode_10 / ByteDecode_10 round-trip on 10-bit values.
+  fn test_byte_encode10_roundtrip() -> Unit =
+    let f = compress_poly(sample(6), 10)
+    Std.Test.assert_eq(byte_decode(byte_encode(f, 10), 10), f)
+
+  fn test_byte_encode10_size() -> Unit =
+    Std.Test.assert_eq(size(byte_encode(compress_poly(sample(7), 10), 10)), 320)
+
+  ## ByteEncode_4 / ByteDecode_4 round-trip.
+  fn test_byte_encode4_roundtrip() -> Unit =
+    let f = compress_poly(sample(8), 4)
+    Std.Test.assert_eq(byte_decode(byte_encode(f, 4), 4), f)
+
+  fn test_byte_encode4_size() -> Unit =
+    Std.Test.assert_eq(size(byte_encode(compress_poly(sample(9), 4), 4)), 128)
+
+  ## ByteEncode_1 / ByteDecode_1 round-trip.
+  fn test_byte_encode1_roundtrip() -> Unit =
+    let f = compress_poly(sample(10), 1)
+    Std.Test.assert_eq(byte_decode(byte_encode(f, 1), 1), f)
+
+  fn test_byte_encode1_size() -> Unit =
+    Std.Test.assert_eq(size(byte_encode(compress_poly(sample(11), 1), 1)), 32)
+
+  ## 11-bit compression is lossy (2^11 < q), so the round trip lands close
+  ## to the input rather than exactly on it: every coefficient must move by
+  ## at most q / 2^12, rounded up.
+  fn test_compress_decompress_11_close() -> Unit =
+    let f = sample(12)
+    let back = decompress_poly(compress_poly(f, 11), 11)
+    Std.Test.assert(close_within(f, back, 1))
+
+  ## `true` when every pair of coefficients differs by at most `tol` in the
+  ## cyclic metric on `Z_q`.
+  fn close_within(a: List(Int), b: List(Int), tol: Int) -> Bool =
+    match a
+      [] -> true
+      [x | rest] ->
+        match b
+          [] -> false
+          [y | rest2] ->
+            let d = mod_q(x - y)
+            let dist = pickup
+              d <= 1664 -> d
+              else      -> 3329 - d
+            pickup
+              dist <= tol -> close_within(rest, rest2, tol)
+              else        -> false
+
+  fn test_vector_zero() -> Unit = Std.Test.assert_eq(length(zero_vector(3)), 3)
+
+  fn test_vector_add() -> Unit =
+    let a = zero_vector(2)
+    Std.Test.assert_eq(vector_add(a, a), a)
+
+  fn test_inner_product_zero() -> Unit =
+    let a = zero_vector(2)
+    Std.Test.assert_eq(inner_product(a, a), zero())
+
+  ## Inner product of e_0 with e_0 is 1.
+  fn test_inner_product_basis() -> Unit =
+    let e = [monomial(0), zero()]
+    let r = inner_product(e, e)
+    Std.Test.assert_eq(nth(r, 0, 0), 1)

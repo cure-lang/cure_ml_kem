@@ -1,0 +1,142 @@
+mod MlKem
+  ## ML-KEM: the IND-CCA2 key-encapsulation mechanism of FIPS 203.
+  ##
+  ## ML-KEM wraps the IND-CPA scheme `MlKem.Kpke` in the Fujisaki-Okamoto
+  ## transform, turning it into a KEM. The three public operations are:
+  ##
+  ## * `keygen()` / `keygen_from(d, z)` -- Algorithm 16/17, `(ek, dk)`.
+  ## * `encapsulate(ek)` / `encapsulate_from(ek, m)` -- Algorithm 18/19,
+  ##   `(K, c)`.
+  ## * `decapsulate(dk, c)` -- Algorithm 21, `K`.
+  ##
+  ## ## The `_from` variants
+  ##
+  ## The randomised entry points draw their seeds from the BEAM's CSPRNG.
+  ## The `_from` variants take those seeds explicitly, which makes the whole
+  ## scheme deterministic and therefore testable against fixed vectors.
+  ##
+  ## ## Implicit rejection
+  ##
+  ## Decapsulation never fails loudly. A ciphertext that does not
+  ## re-encrypt to itself yields `J(z || c)` instead of the real key, so an
+  ## attacker learns nothing from a rejection. This is why `decapsulate`
+  ## returns a `Binary` rather than a `Result`.
+  ##
+  ## ## Examples
+  ##
+  ## ```cure
+  ## use MlKem
+  ##
+  ## let keys = keygen_from(seed(1), seed(2), params768())
+  ## let enc = encapsulate_from(keys.1, seed(3), params768())
+  ## let k = decapsulate(keys.2, enc.2, params768())
+  ## # k == enc.1
+  ## ```
+
+  use Std.List
+  use MlKem.Bits
+  use MlKem.ModQ
+  use MlKem.Poly
+  use MlKem.Sample
+  use MlKem.Kpke
+
+  ## The ML-KEM parameter sets, re-exported for callers.
+  fn params512() -> Params = Kpke.params512()
+
+  ## ML-KEM-768 parameters.
+  fn params768() -> Params = Kpke.params768()
+
+  ## ML-KEM-1024 parameters.
+  fn params1024() -> Params = Kpke.params1024()
+
+  ## Length of an encapsulation key (`ek`), in bytes.
+  fn ek_bytes(p: Params) -> Int = 384 * p.k + 32
+
+  ## Length of a decapsulation key (`dk`), in bytes.
+  fn dk_bytes(p: Params) -> Int = 768 * p.k + 96
+
+  ## Length of a ciphertext, in bytes.
+  fn ct_bytes(p: Params) -> Int = 32 * (p.du * p.k + p.dv)
+
+  # -- Randomness -------------------------------------------------------------
+
+  ## `crypto:strong_rand_bytes/1` -- the BEAM's CSPRNG.
+  @extern(:crypto, :strong_rand_bytes, 1)
+  fn random_bytes(n: Int) -> Binary
+
+  ## A fresh 32-byte seed from the CSPRNG.
+  fn random_seed() -> Binary = random_bytes(32)
+
+  # -- ML-KEM.KeyGen (Algorithms 16 and 17) ----------------------------------
+
+  ## `ML-KEM.KeyGen()`: draw fresh seeds and derive `(ek, dk)`.
+  fn keygen(p: Params) -> Tuple(Binary, Binary) = keygen_from(random_seed(), random_seed(), p)
+
+  ## `ML-KEM.KeyGen_internal(d, z)`: derive `(ek, dk)` from the two 32-byte
+  ## seeds `d` (K-PKE key seed) and `z` (implicit-rejection seed).
+  ##
+  ## `dk` is `dk_pke || ek || H(ek) || z`, the encoding FIPS 203 fixes so
+  ## that decapsulation can recompute the re-encryption without a separate
+  ## lookup.
+  fn keygen_from(d: Binary, z: Binary, p: Params) -> Tuple(Binary, Binary) =
+    let keys = Kpke.keygen(d, p)
+    let ek = keys.1
+    let dk_pke = keys.2
+    let h_ek = h(ek)
+    %[ek, cat_all([dk_pke, ek, h_ek, z])]
+
+  # -- ML-KEM.Encaps (Algorithms 18 and 19) ----------------------------------
+
+  ## `ML-KEM.Encaps(ek)`: draw a fresh message and encapsulate.
+  fn encapsulate(ek: Binary, p: Params) -> Tuple(Binary, Binary) =
+    encapsulate_from(ek, random_seed(), p)
+
+  ## `ML-KEM.Encaps_internal(ek, m)`: derive `(K, c)` from a 32-byte message
+  ## `m`.
+  ##
+  ## `(K, r) = G(m || H(ek))`, the ciphertext is `K-PKE.Encrypt(ek, m, r)`,
+  ## and the shared secret is `K`.
+  fn encapsulate_from(ek: Binary, m: Binary, p: Params) -> Tuple(Binary, Binary) =
+    let g_out = g(cat(m, h(ek)))
+    let key = slice(g_out, 0, 32)
+    let r = slice(g_out, 32, 32)
+    let c = Kpke.encrypt(ek, m, r, p)
+    %[key, c]
+
+  # -- ML-KEM.Decaps (Algorithm 21) ------------------------------------------
+
+  ## `ML-KEM.Decaps(dk, c)`: recover the shared secret.
+  ##
+  ## The ciphertext is decrypted to a message `m'`, re-encrypted under the
+  ## embedded `ek` with `r' = G(m' || h)[32..]`, and the two ciphertexts are
+  ## compared. On a match the key is `K' = G(m' || h)[0..32]`; on a mismatch
+  ## it is `J(z || c)`. The comparison is over the full ciphertext, so a
+  ## single flipped bit selects the rejection branch.
+  fn decapsulate(dk: Binary, c: Binary, p: Params) -> Binary =
+    let k = p.k
+    let dk_pke = slice(dk, 0, 384 * k)
+    let ek = slice(dk, 384 * k, 384 * k + 32)
+    let h_ek = slice(dk, 768 * k + 32, 32)
+    let z = slice(dk, 768 * k + 64, 32)
+    let m_prime = Kpke.decrypt(dk_pke, c, p)
+    let g_out = g(cat(m_prime, h_ek))
+    let key_prime = slice(g_out, 0, 32)
+    let r_prime = slice(g_out, 32, 32)
+    let c_prime = Kpke.encrypt(ek, m_prime, r_prime, p)
+    pickup
+      same_bytes?(c, c_prime) -> key_prime
+      else                    -> j(cat(z, c))
+
+  ## `true` when two binaries have identical contents.
+  ##
+  ## `Binary` has no `Equatable` instance, so this compares byte lists.
+  fn same_bytes?(a: Binary, b: Binary) -> Bool = to_bytes(a) == to_bytes(b)
+
+  # -- Convenience ------------------------------------------------------------
+
+  ## Encapsulate and immediately decapsulate, returning the shared secret
+  ## both sides agree on. Useful as a self-check.
+  fn roundtrip_key(p: Params) -> Binary =
+    let keys = keygen(p)
+    let enc = encapsulate(keys.1, p)
+    decapsulate(keys.2, enc.2, p)

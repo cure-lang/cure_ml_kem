@@ -1,0 +1,123 @@
+mod MlKem.ModQ
+  ## Arithmetic in the ring `Z_q` with `q = 3329`, the ML-KEM prime.
+  ##
+  ## FIPS 203 fixes `q = 3329` and works with coefficients represented in
+  ## `[0, q)` for serialisation, but allows implementations to carry
+  ## intermediate values in a wider signed range. This module keeps the
+  ## canonical representation simple and correct: every exported operation
+  ## returns a value in `[0, q)`, and reduction is an explicit Euclidean
+  ## `mod` built on top of BEAM `rem` (which truncates toward zero and so
+  ## disagrees with `mod` on negative inputs).
+  ##
+  ## ## Why not the raw `%` operator?
+  ##
+  ## Cure's `%` lowers to `erlang:rem/2`, so `-1 % 3329` is `-1`, not
+  ## `3328`. Every reduction in this module therefore goes through
+  ## `mod_q/1`, which normalises the sign.
+  ##
+  ## ## Examples
+  ##
+  ## ```cure
+  ## use MlKem.ModQ
+  ##
+  ## mod_q(-1)        # => 3328
+  ## add(3328, 2)     # => 1
+  ## mul(1000, 1000)  # => 406
+  ## ```
+
+  ## The ML-KEM prime modulus.
+  fn q() -> Int = 3329
+
+  ## `q` as a plain constant for callers that want the literal.
+  fn modulus() -> Int = 3329
+
+  ## Half of `q`, rounded down: `1664`. Used by `compress` and `decompress`.
+  fn half_q() -> Int = 1664
+
+  ## Euclidean reduction into `[0, q)`.
+  ##
+  ## `rem` truncates toward zero, so a negative input can land in
+  ## `(-q, 0)`; adding `q` once suffices because `abs(a) < q` after the
+  ## `rem`. Inputs whose magnitude exceeds `q` are handled by the same
+  ## single correction step, since `rem` already returns a value in
+  ## `(-q, q)`.
+  fn mod_q(a: Int) -> Int =
+    let r = a % 3329
+    pickup
+      r < 0 -> r + 3329
+      else  -> r
+
+  ## Addition in `Z_q`.
+  fn add(a: Int, b: Int) -> Int = mod_q(a + b)
+
+  ## Subtraction in `Z_q`.
+  fn sub(a: Int, b: Int) -> Int = mod_q(a - b)
+
+  ## Multiplication in `Z_q`.
+  fn mul(a: Int, b: Int) -> Int = mod_q(a * b)
+
+  ## Additive inverse in `Z_q`.
+  fn neg(a: Int) -> Int = mod_q(0 - a)
+
+  ## Modular exponentiation `base^exp mod q` by square-and-multiply.
+  ##
+  ## `exp` must be non-negative; the accumulator doubles as the result so
+  ## the recursion is structurally decreasing on `exp`.
+  fn pow(base: Int, exp: Int) -> Int = pow_acc(mod_q(base), exp, 1)
+
+  ## Worker for `pow/2`.
+  local fn pow_acc(base: Int, exp: Int, acc: Int) -> Int =
+    pickup
+      exp == 0 -> acc
+      else ->
+        let next_acc = pickup
+          odd?(exp) -> mul(acc, base)
+          else      -> acc
+        pow_acc(mul(base, base), exp / 2, next_acc)
+
+  ## `true` when `n` is odd.
+  fn odd?(n: Int) -> Bool = n % 2 != 0
+
+  ## Multiplicative inverse in `Z_q` via Fermat's little theorem:
+  ## `a^(q-2) mod q`. Total for every `a` not divisible by `q`; `a = 0`
+  ## yields `0`, which callers must treat as "no inverse".
+  fn inv(a: Int) -> Int = pow(a, 3327)
+
+  ## `true` when `a` has a multiplicative inverse in `Z_q`.
+  fn invertible?(a: Int) -> Bool = mod_q(a) != 0
+
+  # -- Compression (FIPS 203 Compress / Decompress) ---------------------------
+
+  ## `Compress_d(x)` for bit width `d`: round `x * 2^d / q` to the nearest
+  ## integer, reduced mod `2^d`.
+  ##
+  ## FIPS 203 defines `Compress_d(x) = round((2^d / q) * x) mod 2^d` with
+  ## round-half-up. The integer form below is exact: it computes
+  ## `floor((2^d * x + q/2) / q)` using the fact that `q = 3329` is odd,
+  ## so `(q + 1) / 2` is the correct half-way offset.
+  fn compress(x: Int, d: Int) -> Int =
+    let scale = q_shift_left(1, d)
+    let num = scale * mod_q(x) + 1665
+    let r = num / 3329
+    q_bit_and(r, scale - 1)
+
+  ## `Decompress_d(y)` for bit width `d`: `round((q / 2^d) * y)`.
+  ##
+  ## The exact integer form is `floor((q * y + 2^(d-1)) / 2^d)`.
+  fn decompress(y: Int, d: Int) -> Int =
+    let scale = q_shift_left(1, d)
+    let num = 3329 * q_bit_and(y, scale - 1) + q_shift_right(scale, 1)
+    mod_q(num / scale)
+
+  ## `erlang:bsl/2`, bound under a module-private name so it cannot collide
+  ## with `MlKem.Bits.shift_left` at a call site that imports both modules.
+  @extern(:erlang, :bsl, 2)
+  local fn q_shift_left(a: Int, n: Int) -> Int
+
+  ## `erlang:band/2`, module-private for the same reason.
+  @extern(:erlang, :band, 2)
+  local fn q_bit_and(a: Int, b: Int) -> Int
+
+  ## `erlang:bsr/2`, module-private for the same reason.
+  @extern(:erlang, :bsr, 2)
+  local fn q_shift_right(a: Int, n: Int) -> Int

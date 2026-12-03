@@ -1,0 +1,100 @@
+mod MlKem.Kpke.Test
+  use Std.Test
+  use Std.List
+  use MlKem.Bits
+  use MlKem.Poly
+  use MlKem.Kpke
+
+  ## A deterministic 32-byte seed: byte i is (seed * 7 + i) mod 256.
+  fn seed(s: Int) -> Binary = pack(seed_bytes(s, 0))
+
+  local fn seed_bytes(s: Int, i: Int) -> List(Int) =
+    pickup
+      i >= 32 -> []
+      else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
+
+  ## A deterministic 32-byte message.
+  fn message(s: Int) -> Binary = pack(message_bytes(s, 0))
+
+  local fn message_bytes(s: Int, i: Int) -> List(Int) =
+    pickup
+      i >= 32 -> []
+      else    -> [mask(s * 11 + i * 29, 8) | message_bytes(s, i + 1)]
+
+  ## K-PKE round trip for ML-KEM-512 parameters.
+  fn test_kpke_roundtrip_512() -> Unit =
+    let p = params512()
+    let keys = keygen(seed(1), p)
+    let ct = encrypt(keys.1, message(2), seed(3), p)
+    Std.Test.assert_eq(to_bytes(decrypt(keys.2, ct, p)), to_bytes(message(2)))
+
+  ## K-PKE round trip for ML-KEM-768 parameters.
+  fn test_kpke_roundtrip_768() -> Unit =
+    let p = params768()
+    let keys = keygen(seed(4), p)
+    let ct = encrypt(keys.1, message(5), seed(6), p)
+    Std.Test.assert_eq(to_bytes(decrypt(keys.2, ct, p)), to_bytes(message(5)))
+
+  ## K-PKE round trip for ML-KEM-1024 parameters.
+  fn test_kpke_roundtrip_1024() -> Unit =
+    let p = params1024()
+    let keys = keygen(seed(7), p)
+    let ct = encrypt(keys.1, message(8), seed(9), p)
+    Std.Test.assert_eq(to_bytes(decrypt(keys.2, ct, p)), to_bytes(message(8)))
+
+  ## The encryption key is 384*k + 32 bytes.
+  fn test_ek_size_512() -> Unit =
+    let keys = keygen(seed(10), params512())
+    Std.Test.assert_eq(size(keys.1), 384 * 2 + 32)
+
+  fn test_ek_size_768() -> Unit =
+    let keys = keygen(seed(11), params768())
+    Std.Test.assert_eq(size(keys.1), 384 * 3 + 32)
+
+  fn test_ek_size_1024() -> Unit =
+    let keys = keygen(seed(12), params1024())
+    Std.Test.assert_eq(size(keys.1), 384 * 4 + 32)
+
+  ## The decryption key is 384*k bytes.
+  fn test_dk_size_512() -> Unit =
+    let keys = keygen(seed(13), params512())
+    Std.Test.assert_eq(size(keys.2), 384 * 2)
+
+  ## The ciphertext is du*32*k + dv*32 bytes.
+  fn test_ct_size_512() -> Unit =
+    let p = params512()
+    let keys = keygen(seed(14), p)
+    let ct = encrypt(keys.1, message(15), seed(16), p)
+    Std.Test.assert_eq(size(ct), 10 * 32 * 2 + 4 * 32)
+
+  fn test_ct_size_768() -> Unit =
+    let p = params768()
+    let keys = keygen(seed(17), p)
+    let ct = encrypt(keys.1, message(18), seed(19), p)
+    Std.Test.assert_eq(size(ct), 10 * 32 * 3 + 4 * 32)
+
+  fn test_ct_size_1024() -> Unit =
+    let p = params1024()
+    let keys = keygen(seed(20), p)
+    let ct = encrypt(keys.1, message(21), seed(22), p)
+    Std.Test.assert_eq(size(ct), 11 * 32 * 4 + 5 * 32)
+
+  ## Key generation is deterministic in its seed.
+  fn test_keygen_deterministic() -> Unit =
+    let a = keygen(seed(23), params512())
+    let b = keygen(seed(23), params512())
+    Std.Test.assert_eq(to_bytes(a.1), to_bytes(b.1))
+
+  ## Different seeds give different keys.
+  fn test_keygen_seed_sensitive() -> Unit =
+    let a = keygen(seed(24), params512())
+    let b = keygen(seed(25), params512())
+    Std.Test.assert(to_bytes(a.1) != to_bytes(b.1))
+
+  ## Decrypting a ciphertext under the wrong key does not recover the message.
+  fn test_wrong_key_fails() -> Unit =
+    let p = params512()
+    let k1 = keygen(seed(26), p)
+    let k2 = keygen(seed(27), p)
+    let ct = encrypt(k1.1, message(28), seed(29), p)
+    Std.Test.assert(to_bytes(decrypt(k2.2, ct, p)) != to_bytes(message(28)))

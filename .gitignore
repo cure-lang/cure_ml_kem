@@ -1,0 +1,6 @@
+/_build/
+/.ragex/
+/.yoke/
+/Cure.lock
+*.beam
+*.sock

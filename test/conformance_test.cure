@@ -1,0 +1,75 @@
+mod MlKem.Conformance.Test
+  ## Conformance tests against the official NIST ACVP vectors.
+  ##
+  ## Each case drives the deterministic `_from` entry points with the
+  ## vector's own seeds and compares the resulting bytes against the
+  ## published `c` and `k`. A pass here means the implementation agrees with
+  ## the reference on sampling, the NTT, compression, byte encoding, and the
+  ## Fujisaki-Okamoto transform simultaneously.
+
+  use Std.Test
+  use MlKem.Bits
+  use MlKem
+  use MlKem.Vectors
+
+  # -- ML-KEM-512 -------------------------------------------------------------
+
+  ## Encapsulation reproduces the ACVP ciphertext byte for byte.
+  fn test_encaps_ciphertext_512() -> Unit =
+    let enc = encapsulate_from(ek_512(), m_512(), params512())
+    Std.Test.assert_eq(to_bytes(enc.2), to_bytes(c_512()))
+
+  ## Encapsulation reproduces the ACVP shared secret.
+  fn test_encaps_key_512() -> Unit =
+    let enc = encapsulate_from(ek_512(), m_512(), params512())
+    Std.Test.assert_eq(to_bytes(enc.1), to_bytes(k_512()))
+
+  ## Decapsulation of the ACVP ciphertext recovers the ACVP secret.
+  fn test_decaps_512() -> Unit =
+    Std.Test.assert_eq(to_bytes(decapsulate(dk_512(), c_512(), params512())),
+                       to_bytes(k_512()))
+
+  # -- ML-KEM-768 -------------------------------------------------------------
+
+  fn test_encaps_ciphertext_768() -> Unit =
+    let enc = encapsulate_from(ek_768(), m_768(), params768())
+    Std.Test.assert_eq(to_bytes(enc.2), to_bytes(c_768()))
+
+  fn test_encaps_key_768() -> Unit =
+    let enc = encapsulate_from(ek_768(), m_768(), params768())
+    Std.Test.assert_eq(to_bytes(enc.1), to_bytes(k_768()))
+
+  fn test_decaps_768() -> Unit =
+    Std.Test.assert_eq(to_bytes(decapsulate(dk_768(), c_768(), params768())),
+                       to_bytes(k_768()))
+
+  # -- ML-KEM-1024 ------------------------------------------------------------
+
+  fn test_encaps_ciphertext_1024() -> Unit =
+    let enc = encapsulate_from(ek_1024(), m_1024(), params1024())
+    Std.Test.assert_eq(to_bytes(enc.2), to_bytes(c_1024()))
+
+  fn test_encaps_key_1024() -> Unit =
+    let enc = encapsulate_from(ek_1024(), m_1024(), params1024())
+    Std.Test.assert_eq(to_bytes(enc.1), to_bytes(k_1024()))
+
+  fn test_decaps_1024() -> Unit =
+    Std.Test.assert_eq(to_bytes(decapsulate(dk_1024(), c_1024(), params1024())),
+                       to_bytes(k_1024()))
+
+  # -- Cross-set sanity -------------------------------------------------------
+
+  ## The vector keys have the sizes the standard fixes.
+  fn test_vector_sizes_512() -> Unit =
+    Std.Test.assert_eq(size(ek_512()), 800)
+
+  fn test_vector_sizes_768() -> Unit =
+    Std.Test.assert_eq(size(ek_768()), 1184)
+
+  fn test_vector_sizes_1024() -> Unit =
+    Std.Test.assert_eq(size(ek_1024()), 1568)
+
+  ## A vector key pair decapsulates its own ciphertext.
+  fn test_vector_self_consistency_512() -> Unit =
+    Std.Test.assert_eq(to_bytes(decapsulate(dk_512(), c_512(), params512())),
+                       to_bytes(encapsulate_from(ek_512(), m_512(), params512()).1))

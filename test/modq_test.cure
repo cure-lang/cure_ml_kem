@@ -1,0 +1,44 @@
+mod MlKem.ModQ.Test
+  use Std.Test
+  use MlKem.ModQ
+
+  fn test_q() -> Unit = Std.Test.assert_eq(q(), 3329)
+
+  fn test_mod_q_negative() -> Unit = Std.Test.assert_eq(mod_q(0 - 1), 3328)
+
+  fn test_mod_q_positive() -> Unit = Std.Test.assert_eq(mod_q(3329), 0)
+
+  fn test_add_wrap() -> Unit = Std.Test.assert_eq(add(3328, 2), 1)
+
+  fn test_sub_wrap() -> Unit = Std.Test.assert_eq(sub(0, 1), 3328)
+
+  ## 1000 * 1000 = 1000000 = 300 * 3329 + 1300
+  fn test_mul() -> Unit = Std.Test.assert_eq(mul(1000, 1000), 1300)
+
+  fn test_neg() -> Unit = Std.Test.assert_eq(neg(5), 3324)
+
+  fn test_pow() -> Unit = Std.Test.assert_eq(pow(2, 10), 1024)
+
+  fn test_inv() -> Unit = Std.Test.assert_eq(mul(17, inv(17)), 1)
+
+  fn test_inv_two() -> Unit = Std.Test.assert_eq(mul(2, inv(2)), 1)
+
+  ## Compress_1 maps [0, q) onto {0, 1}; the exact split point is q/2.
+  fn test_compress_1_low() -> Unit = Std.Test.assert_eq(compress(0, 1), 0)
+
+  fn test_compress_1_high() -> Unit = Std.Test.assert_eq(compress(1664, 1), 1)
+
+  ## Compress_1(3328) = round(2/3329 * 3328) mod 2 = 2 mod 2 = 0.
+  fn test_compress_1_top() -> Unit = Std.Test.assert_eq(compress(3328, 1), 0)
+
+  ## Decompress_1 maps 0 -> 0.
+  fn test_decompress_1_zero() -> Unit = Std.Test.assert_eq(decompress(0, 1), 0)
+
+  ## Decompress_1 maps 1 -> round(q/2) = 1665.
+  fn test_decompress_1_one() -> Unit = Std.Test.assert_eq(decompress(1, 1), 1665)
+
+  ## Round-trip: decompress(compress(x)) stays within q/2^d of x.
+  fn test_compress_10_roundtrip() -> Unit =
+    Std.Test.assert_eq(decompress(compress(1234, 10), 10), 1235)
+
+  fn test_compress_4_range() -> Unit = Std.Test.assert(compress(3328, 4) < 16)

@@ -1,0 +1,289 @@
+mod MlKem.Kpke
+  ## K-PKE: the public-key encryption scheme underneath ML-KEM.
+  ##
+  ## FIPS 203 builds ML-KEM as a Fujisaki-Okamoto transform around K-PKE, a
+  ## CPA-secure IND-CPA scheme over `R_q^k`. This module implements the three
+  ## K-PKE algorithms:
+  ##
+  ## * `keygen(d)` -- Algorithm 13, derives `(ek, dk)` from a 32-byte seed.
+  ## * `encrypt(ek, m, r)` -- Algorithm 14, encrypts a 32-byte message.
+  ## * `decrypt(dk, c)` -- Algorithm 15, recovers the message.
+  ##
+  ## ## Parameter sets
+  ##
+  ## The set fixes `(k, eta1, eta2, du, dv)`:
+  ##
+  ## | set  | k | eta1 | eta2 | du | dv |
+  ## |------|---|------|------|----|----|
+  ## | 512  | 2 | 3    | 2    | 10 | 4  |
+  ## | 768  | 3 | 2    | 2    | 10 | 4  |
+  ## | 1024 | 4 | 2    | 2    | 11 | 5  |
+  ##
+  ## ## Matrix orientation
+  ##
+  ## `A` is generated as `A[i][j] = SampleNTT(XOF(rho, j, i))` -- note the
+  ## **transposed** index order, which is what makes `A` match the standard's
+  ## `A_hat` when `t = A*s + e` is written with row vectors.
+
+  use Std.List
+  use MlKem.ModQ
+  use MlKem.Bits
+  use MlKem.Poly
+  use MlKem.Ntt
+  use Std.Binary
+
+  ## `Bits.cat/2` under a distinct name.
+  local fn Bits_cat(a: Binary, b: Binary) -> Binary = cat(a, b)
+
+  ## `Poly.zero/0` under a distinct name, so the import of `MlKem.Ntt`
+  ## (which also exports `zero/0`) does not make the call ambiguous.
+  local fn zero_poly() -> List(Int) = zeros(256)
+  use MlKem.Sample
+
+  ## A K-PKE parameter set.
+  rec Params
+    k: Int
+    eta1: Int
+    eta2: Int
+    du: Int
+    dv: Int
+
+  ## ML-KEM-512 parameters.
+  fn params512() -> Params = Params{k: 2, eta1: 3, eta2: 2, du: 10, dv: 4}
+
+  ## ML-KEM-768 parameters.
+  fn params768() -> Params = Params{k: 3, eta1: 2, eta2: 2, du: 10, dv: 4}
+
+  ## ML-KEM-1024 parameters.
+  fn params1024() -> Params = Params{k: 4, eta1: 2, eta2: 2, du: 11, dv: 5}
+
+  ## `NTT^-1` followed by the `128^-1` normalisation, so the result is the
+  ## true inverse rather than the standard's un-normalised transform.
+  fn inv_ntt_normalised(f: List(Int)) -> List(Int) = scale(inv_ntt(f), inv(128))
+
+  ## `inv_ntt_normalised` applied to every polynomial of a vector.
+  fn vector_inv_ntt_normalised(v: List(List(Int))) -> List(List(Int)) =
+    match v
+      [] -> []
+      [p | rest] -> [inv_ntt_normalised(p) | vector_inv_ntt_normalised(rest)]
+
+  # -- Matrix and vector sampling --------------------------------------------
+
+  ## Build the `k x k` matrix `A_hat` from seed `rho`.
+  ##
+  ## Row `i` holds `A_hat[i][0..k-1]`, where
+  ## `A_hat[i][j] = SampleNTT(XOF(rho, j, i))` -- note the **transposed**
+  ## index order, which is what FIPS 203 fixes (Algorithm 13 line 3 writes
+  ## `A_hat[i][j] <- SampleNTT(XOF(rho, j, i))`). Getting this backwards
+  ## still round-trips against itself, so only the official test vectors
+  ## catch it.
+  fn generate_matrix(rho: Binary, k: Int) -> List(List(List(Int))) =
+    matrix_rows(rho, k, 0)
+
+  ## Worker for `generate_matrix/2`.
+  local fn matrix_rows(rho: Binary, k: Int, i: Int) -> List(List(List(Int))) =
+    pickup
+      i >= k -> []
+      else   -> [matrix_cols(rho, k, i, 0) | matrix_rows(rho, k, i + 1)]
+
+  ## Row `i` of the matrix, columns `j` in `[0, k)`.
+  local fn matrix_cols(rho: Binary, k: Int, i: Int, j: Int) -> List(List(Int)) =
+    pickup
+      j >= k -> []
+      else   -> [sample_matrix_entry(rho, j, i) | matrix_cols(rho, k, i, j + 1)]
+
+  ## Sample a vector of `k` polynomials in the NTT domain from `sigma`.
+  ##
+  ## `nonce` is the running PRF counter; it returns the vector and the next
+  ## free nonce so a caller can keep sampling without collisions.
+  fn sample_vector_ntt(sigma: Binary, eta: Int, k: Int, nonce: Int) -> Tuple(List(List(Int)), Int) =
+    sample_vector_ntt_from(sigma, eta, k, 0, nonce, [])
+
+  ## Worker for `sample_vector_ntt/4`.
+  local fn sample_vector_ntt_from(
+    sigma: Binary,
+    eta: Int,
+    k: Int,
+    i: Int,
+    nonce: Int,
+    acc: List(List(Int))
+  ) -> Tuple(List(List(Int)), Int) =
+    pickup
+      i >= k -> %[acc, nonce]
+      else ->
+        let p = sample_poly_cbd(sigma, nonce, eta)
+        sample_vector_ntt_from(sigma, eta, k, i + 1, nonce + 1, append(acc, [p]))
+
+  ## Sample a vector of `k` polynomials in the coefficient domain (no NTT).
+  fn sample_vector(sigma: Binary, eta: Int, k: Int, nonce: Int) -> Tuple(List(List(Int)), Int) =
+    sample_vector_ntt(sigma, eta, k, nonce)
+
+  # -- Matrix-vector product --------------------------------------------------
+
+  ## `A_hat * v` in the NTT domain: row `i` is the inner product of row `i`
+  ## of `a` with `v`.
+  fn matrix_vector_mul(a: List(List(List(Int))), v: List(List(Int))) -> List(List(Int)) =
+    matrix_vector_rows(a, v, 0)
+
+  ## Worker for `matrix_vector_mul/2`.
+  local fn matrix_vector_rows(
+    a: List(List(List(Int))),
+    v: List(List(Int)),
+    i: Int
+  ) -> List(List(Int)) =
+    pickup
+      i >= length(a) -> []
+      else ->
+        let row = nth(a, i, [])
+        [inner_product_ntt(row, v) | matrix_vector_rows(a, v, i + 1)]
+
+  ## Inner product of two NTT-domain vectors using `MultiplyNTTs`.
+  fn inner_product_ntt(a: List(List(Int)), b: List(List(Int))) -> List(Int) =
+    inner_product_ntt_from(a, b, 0, zero_poly())
+
+  ## Worker for `inner_product_ntt/2`.
+  local fn inner_product_ntt_from(
+    a: List(List(Int)),
+    b: List(List(Int)),
+    i: Int,
+    acc: List(Int)
+  ) -> List(Int) =
+    pickup
+      i >= length(a) -> acc
+      else ->
+        let ai = nth(a, i, zero_poly())
+        let bi = nth(b, i, zero_poly())
+        inner_product_ntt_from(a, b, i + 1, poly_add(acc, pointwise(ai, bi)))
+
+  ## Transpose `A_hat` so `A_hat^T * v` can be computed by the same helper.
+  fn transpose(a: List(List(List(Int)))) -> List(List(List(Int))) =
+    transpose_rows(a, 0, length(a))
+
+  ## Worker for `transpose/1`; `k` is the matrix order.
+  local fn transpose_rows(a: List(List(List(Int))), j: Int, k: Int) -> List(List(List(Int))) =
+    pickup
+      j >= k -> []
+      else   -> [transpose_col(a, j, 0) | transpose_rows(a, j + 1, k)]
+
+  ## Column `j` of `a`, read as a row.
+  local fn transpose_col(a: List(List(List(Int))), j: Int, i: Int) -> List(List(Int)) =
+    pickup
+      i >= length(a) -> []
+      else ->
+        let row = nth(a, i, [])
+        [nth(row, j, zero_poly()) | transpose_col(a, j, i + 1)]
+
+  # -- Byte encoding of vectors ----------------------------------------------
+
+  ## `ByteEncode_12` every polynomial of a vector and concatenate.
+  fn encode_vector12(v: List(List(Int))) -> Binary = cat_all(encode_each12(v))
+
+  ## Worker for `encode_vector12/1`.
+  local fn encode_each12(v: List(List(Int))) -> List(Binary) =
+    match v
+      [] -> []
+      [p | rest] -> [encode12(p) | encode_each12(rest)]
+
+  ## `ByteDecode_12` a `k`-polynomial vector out of `b`.
+  fn decode_vector12(b: Binary, k: Int) -> List(List(Int)) =
+    decode_vector12_from(b, k, 0)
+
+  ## Worker for `decode_vector12/2`; each polynomial is 384 bytes.
+  local fn decode_vector12_from(b: Binary, k: Int, i: Int) -> List(List(Int)) =
+    pickup
+      i >= k -> []
+      else   -> [decode12(slice(b, 384 * i, 384)) | decode_vector12_from(b, k, i + 1)]
+
+  ## Compress by `d` bits, `ByteEncode_d`, and concatenate a vector.
+  fn encode_vector_compressed(v: List(List(Int)), d: Int) -> Binary =
+    cat_all(encode_each_compressed(v, d))
+
+  ## Worker for `encode_vector_compressed/2`.
+  local fn encode_each_compressed(v: List(List(Int)), d: Int) -> List(Binary) =
+    match v
+      [] -> []
+      [p | rest] -> [byte_encode(compress_poly(p, d), d) | encode_each_compressed(rest, d)]
+
+  ## Inverse of `encode_vector_compressed/2`.
+  fn decode_vector_compressed(b: Binary, k: Int, d: Int) -> List(List(Int)) =
+    decode_vector_compressed_from(b, k, d, 0)
+
+  ## Worker for `decode_vector_compressed/3`; each polynomial is
+  ## `256 * d / 8` bytes.
+  local fn decode_vector_compressed_from(b: Binary, k: Int, d: Int, i: Int) -> List(List(Int)) =
+    pickup
+      i >= k -> []
+      else ->
+        let len = byte_length(d)
+        let p = decompress_poly(byte_decode(slice(b, len * i, len), d), d)
+        [p | decode_vector_compressed_from(b, k, d, i + 1)]
+
+  # -- K-PKE.KeyGen (Algorithm 13) -------------------------------------------
+
+  ## `K-PKE.KeyGen(d)`: derive `(ek, dk)` from a 32-byte seed `d`.
+  ##
+  ## Returns `%[ek, dk]` where `ek` is `384*k + 32` bytes and `dk` is
+  ## `384*k` bytes.
+  fn keygen(d: Binary, p: Params) -> Tuple(Binary, Binary) =
+    let k = p.k
+    let eta1 = p.eta1
+    let g_out = g(cat(d, pack([k])))
+    let rho = slice(g_out, 0, 32)
+    let sigma = slice(g_out, 32, 32)
+    let a = generate_matrix(rho, k)
+    let s_and_e = sample_vector_ntt(sigma, eta1, k, 0)
+    let s = s_and_e.1
+    let e0 = sample_vector_ntt(sigma, eta1, k, s_and_e.2)
+    let e = e0.1
+    let s_hat = vector_ntt(s)
+    let e_hat = vector_ntt(e)
+    let t_hat = vector_add(matrix_vector_mul(a, s_hat), e_hat)
+    let ek = cat(encode_vector12(t_hat), rho)
+    let dk = encode_vector12(s_hat)
+    %[ek, dk]
+
+  # -- K-PKE.Encrypt (Algorithm 14) ------------------------------------------
+
+  ## `K-PKE.Encrypt(ek, m, r)`: encrypt the 32-byte message `m` under `ek`
+  ## with randomness `r`.
+  ##
+  ## Returns the ciphertext `du*k*32 + dv*32` bytes long.
+  fn encrypt(ek: Binary, m: Binary, r: Binary, p: Params) -> Binary =
+    let k: Int = p.k
+    let eta1: Int = p.eta1
+    let eta2: Int = p.eta2
+    let du: Int = p.du
+    let dv: Int = p.dv
+    let t_hat: List(List(Int)) = decode_vector12(ek, k)
+    let rho: Binary = slice(ek, 384 * k, 32)
+    let a: List(List(List(Int))) = generate_matrix(rho, k)
+    let y_and_e1: Tuple(List(List(Int)), Int) = sample_vector_ntt(r, eta1, k, 0)
+    let y: List(List(Int)) = y_and_e1.1
+    let e1_and_e2: Tuple(List(List(Int)), Int) = sample_vector_ntt(r, eta2, k, y_and_e1.2)
+    let e1: List(List(Int)) = e1_and_e2.1
+    let e2: List(Int) = sample_poly_cbd(r, e1_and_e2.2, eta2)
+    let y_hat: List(List(Int)) = vector_ntt(y)
+    let u: List(List(Int)) = vector_add(vector_inv_ntt_normalised(matrix_vector_mul(transpose(a), y_hat)), e1)
+    let mu: List(Int) = decompress_poly(byte_decode(m, 1), 1)
+    let t_y: List(Int) = inner_product_ntt(t_hat, y_hat)
+    let v: List(Int) = poly_add(poly_add(inv_ntt_normalised(t_y), e2), mu)
+    let c1: Binary = encode_vector_compressed(u, du)
+    let c2: Binary = byte_encode(compress_poly(v, dv), dv)
+    cat(c1, c2)
+
+  # -- K-PKE.Decrypt (Algorithm 15) ------------------------------------------
+
+  ## `K-PKE.Decrypt(dk, c)`: recover the 32-byte message from ciphertext `c`.
+  fn decrypt(dk: Binary, c: Binary, p: Params) -> Binary =
+    let s_hat = decode_vector12(dk, p.k)
+    let du = p.du
+    let dv = p.dv
+    let k = p.k
+    let c1_len = 32 * du * k
+    let c1 = slice(c, 0, c1_len)
+    let c2 = slice(c, c1_len, 32 * dv)
+    let u = decode_vector_compressed(c1, k, du)
+    let v = decompress_poly(byte_decode(c2, dv), dv)
+    let u_hat = vector_ntt(u)
+    let w = poly_sub(v, inv_ntt_normalised(inner_product_ntt(s_hat, u_hat)))
+    byte_encode(compress_poly(w, 1), 1)

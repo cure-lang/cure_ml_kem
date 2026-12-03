@@ -1,0 +1,132 @@
+mod MlKem.Bits
+  ## Byte and bit primitives shared by the ML-KEM encoding layers.
+  ##
+  ## FIPS 203 serialises everything as little-endian byte strings, so the
+  ## library needs three things from the host: 8-bit byte packing, 16-bit
+  ## little-endian words, and 12-bit coefficient packing. Everything here is
+  ## built from `Std.Binary` plus Erlang bitwise BIFs reached through
+  ## `@extern`; nothing depends on a crypto NIF.
+  ##
+  ## The bitwise BIFs are bound under non-reserved Cure names (`bit_and`
+  ## rather than `band`, which the lexer reserves for bitstring segments).
+
+  use Std.Binary
+  use Std.List
+  use Std.Tuple
+
+  ## Bitwise AND -- `erlang:band/2`.
+  @extern(:erlang, :band, 2)
+  fn bit_and(a: Int, b: Int) -> Int
+
+  ## Bitwise OR -- `erlang:bor/2`.
+  @extern(:erlang, :bor, 2)
+  fn bit_or(a: Int, b: Int) -> Int
+
+  ## Bitwise XOR -- `erlang:bxor/2`.
+  @extern(:erlang, :bxor, 2)
+  fn bit_xor(a: Int, b: Int) -> Int
+
+  ## Arithmetic left shift -- `erlang:bsl/2`.
+  @extern(:erlang, :bsl, 2)
+  fn shift_left(a: Int, n: Int) -> Int
+
+  ## Arithmetic right shift -- `erlang:bsr/2`.
+  @extern(:erlang, :bsr, 2)
+  fn shift_right(a: Int, n: Int) -> Int
+
+  ## The low `n` bits of `a`, as `a mod 2^n`. Used to mask packed fields.
+  fn mask(a: Int, n: Int) -> Int = bit_and(a, shift_left(1, n) - 1)
+
+  ## Extract bits `[lo, hi)` of `a` (little-endian bit numbering).
+  fn field(a: Int, lo: Int, hi: Int) -> Int = mask(shift_right(a, lo), hi - lo)
+
+  # -- Byte strings -----------------------------------------------------------
+
+  ## Pack a list of bytes (each 0..255) into a `Binary`.
+  fn pack(bytes: List(Int)) -> Binary = of_bytes(bytes)
+
+  ## Unpack a `Binary` into its list of bytes.
+  fn unpack(b: Binary) -> List(Int) = to_bytes(b)
+
+  ## Number of bytes in `b`.
+  fn size(b: Binary) -> Int = byte_size(b)
+
+  ## The byte at zero-based `i`.
+  fn at(b: Binary, i: Int) -> Int = byte_at(b, i)
+
+  ## The sub-binary `[start, start + len)`.
+  fn slice(b: Binary, start: Int, len: Int) -> Binary = part(b, start, len)
+
+  ## Concatenate two binaries.
+  fn cat(a: Binary, b: Binary) -> Binary = pack(append(to_bytes(a), to_bytes(b)))
+
+  ## Concatenate a list of binaries.
+  fn cat_all(bs: List(Binary)) -> Binary = pack(concat(map(bs, fn(b) -> to_bytes(b))))
+
+  # -- Little-endian 16-bit words --------------------------------------------
+
+  ## Encode `n` as a 2-byte little-endian word.
+  fn word16(n: Int) -> List(Int) = [mask(n, 8), mask(shift_right(n, 8), 8)]
+
+  ## Decode a 2-byte little-endian word from bytes `b[off]`, `b[off + 1]`.
+  fn read_word16(b: Binary, off: Int) -> Int =
+    bit_or(at(b, off), shift_left(at(b, off + 1), 8))
+
+  ## Encode a list of 16-bit values as little-endian bytes.
+  fn encode_words16(xs: List(Int)) -> Binary = pack(concat(map(xs, fn(x) -> word16(x))))
+
+  ## Decode `count` little-endian 16-bit words starting at byte `off`.
+  fn decode_words16(b: Binary, off: Int, count: Int) -> List(Int) =
+    decode_words16_from(b, off, 0, count)
+
+  ## Worker for `decode_words16/3`.
+  local fn decode_words16_from(b: Binary, off: Int, i: Int, count: Int) -> List(Int) =
+    pickup
+      i >= count -> []
+      else       -> [read_word16(b, off + 2 * i) | decode_words16_from(b, off, i + 1, count)]
+
+  # -- 12-bit coefficient packing (FIPS 203 ByteEncode_12) -------------------
+
+  ## Pack two 12-bit values into three bytes, little-endian bit order:
+  ## `b0 = a & 0xFF`, `b1 = (a >> 8) | ((b & 0x0F) << 4)`, `b2 = b >> 4`.
+  fn pack12_pair(a: Int, b: Int) -> List(Int) =
+    let b0 = mask(a, 8)
+    let b1 = bit_or(mask(shift_right(a, 8), 4), shift_left(mask(b, 4), 4))
+    let b2 = mask(shift_right(b, 4), 8)
+    [b0, b1, b2]
+
+  ## Unpack three bytes into two 12-bit values.
+  ##
+  ## Inverse of `pack12_pair/2`: the low nibble of `b1` carries bits 8-11 of
+  ## `a`, and its high nibble carries bits 0-3 of `b`.
+  fn unpack12_pair(b0: Int, b1: Int, b2: Int) -> Tuple(Int, Int) =
+    let a = bit_or(b0, shift_left(mask(b1, 4), 8))
+    let b = bit_or(shift_right(b1, 4), shift_left(b2, 4))
+    %[a, b]
+
+  ## Encode a list of 12-bit values (each 0..4095) into bytes. The list must
+  ## have even length; ML-KEM always packs 256 coefficients, so this holds.
+  fn pack12(xs: List(Int)) -> Binary = pack(encode12_bytes(xs))
+
+  ## Worker producing the byte list for `encode12/1`.
+  local fn encode12_bytes(xs: List(Int)) -> List(Int) =
+    match xs
+      [] -> []
+      [a, b | rest] -> append(pack12_pair(a, b), encode12_bytes(rest))
+      [a] -> pack12_pair(a, 0)
+
+  ## Decode `count` 12-bit values from `b` starting at byte `off`.
+  ##
+  ## Each step consumes three bytes and yields two coefficients, so the
+  ## recursion counts *pairs* and stops once `2 * pair >= count`.
+  fn unpack12(b: Binary, off: Int, count: Int) -> List(Int) =
+    decode12_from(b, off, 0, count)
+
+  ## Worker for `unpack12/3`; `pair` is the pair index, not the coefficient
+  ## index.
+  local fn decode12_from(b: Binary, off: Int, pair: Int, count: Int) -> List(Int) =
+    pickup
+      2 * pair >= count -> []
+      else ->
+        let p = unpack12_pair(at(b, off + 3 * pair), at(b, off + 3 * pair + 1), at(b, off + 3 * pair + 2))
+        [p.1, p.2 | decode12_from(b, off, pair + 1, count)]

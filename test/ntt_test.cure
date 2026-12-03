@@ -1,0 +1,121 @@
+mod MlKem.Ntt.Test
+  use Std.Test
+  use Std.List
+  use MlKem.ModQ
+  use MlKem.Ntt
+
+  ## Schoolbook multiplication in Z_q[x]/(x^256 + 1), the ground truth the
+  ## NTT must agree with. Coefficient k of the product sums a[j] * b[k - j]
+  ## for j <= k, and subtracts a[j] * b[k + 256 - j] for j > k because
+  ## x^256 = -1.
+  fn schoolbook(a: List(Int), b: List(Int)) -> List(Int) =
+    schoolbook_rows(a, b, 0)
+
+  local fn schoolbook_rows(a: List(Int), b: List(Int), k: Int) -> List(Int) =
+    pickup
+      k >= 256 -> []
+      else     -> [schoolbook_coeff(a, b, k) | schoolbook_rows(a, b, k + 1)]
+
+  ## One output coefficient: the positive convolution minus the wrapped one.
+  local fn schoolbook_coeff(a: List(Int), b: List(Int), k: Int) -> Int =
+    sub(conv_pos(a, b, k, 0), conv_neg(a, b, k, 0))
+
+  ## sum over j <= k of a[j] * b[k - j]
+  local fn conv_pos(a: List(Int), b: List(Int), k: Int, j: Int) -> Int =
+    pickup
+      j > k -> 0
+      else  -> add(mul(nth(a, j, 0), nth(b, k - j, 0)), conv_pos(a, b, k, j + 1))
+
+  ## sum over j > k of a[j] * b[k + 256 - j]
+  local fn conv_neg(a: List(Int), b: List(Int), k: Int, j: Int) -> Int =
+    pickup
+      j >= 256 -> 0
+      else ->
+        pickup
+          j <= k -> conv_neg(a, b, k, j + 1)
+          else   -> add(mul(nth(a, j, 0), nth(b, k + 256 - j, 0)), conv_neg(a, b, k, j + 1))
+
+  ## A deterministic pseudo-random polynomial: coefficient i is
+  ## (seed * 31 + i * 17 + i * i) mod q. Reproducible without an RNG.
+  fn sample(seed: Int) -> List(Int) = sample_from(seed, 0)
+
+  local fn sample_from(seed: Int, i: Int) -> List(Int) =
+    pickup
+      i >= 256 -> []
+      else     -> [mod_q(seed * 31 + i * 17 + i * i) | sample_from(seed, i + 1)]
+
+  ## The constant polynomial 1.
+  fn one() -> List(Int) = set_at(zero(), 0, 1)
+
+  fn test_n_length() -> Unit = Std.Test.assert_eq(length(ntt(zero())), 256)
+
+  fn test_zeta_is_256th_root() -> Unit = Std.Test.assert_eq(pow(zeta(), 256), 1)
+
+  fn test_zeta_128_is_minus_one() -> Unit = Std.Test.assert_eq(pow(zeta(), 128), 3328)
+
+  fn test_bit_rev7_zero() -> Unit = Std.Test.assert_eq(bit_rev7(0), 0)
+
+  fn test_bit_rev7_one() -> Unit = Std.Test.assert_eq(bit_rev7(1), 64)
+
+  fn test_bit_rev7_127() -> Unit = Std.Test.assert_eq(bit_rev7(127), 127)
+
+  fn test_zetas_length() -> Unit = Std.Test.assert_eq(length(zetas()), 128)
+
+  fn test_zetas_first() -> Unit = Std.Test.assert_eq(nth(zetas(), 0, 0), 1)
+
+  ## FIPS 203's zeta table starts 1, 1729, 2580, 3289, ...
+  fn test_zetas_second() -> Unit = Std.Test.assert_eq(nth(zetas(), 1, 0), 1729)
+
+  fn test_zetas_third() -> Unit = Std.Test.assert_eq(nth(zetas(), 2, 0), 2580)
+
+  ## gamma(0) = zeta^(2*0 + 1) = zeta = 17.
+  fn test_gamma_zero() -> Unit = Std.Test.assert_eq(gamma(0), 17)
+
+  ## inv_ntt(ntt(f)) is f scaled by 128.
+  fn test_ntt_roundtrip() -> Unit =
+    let f = sample(7)
+    let back = scale(inv_ntt(ntt(f)), inv(128))
+    Std.Test.assert_eq(back, f)
+
+  ## The real test: NTT-based multiplication must equal schoolbook.
+  fn test_poly_mul_matches_schoolbook() -> Unit =
+    let a = sample(3)
+    let b = sample(11)
+    Std.Test.assert_eq(poly_mul(a, b), schoolbook(a, b))
+
+  fn test_poly_mul_second_pair() -> Unit =
+    let a = sample(29)
+    let b = sample(41)
+    Std.Test.assert_eq(poly_mul(a, b), schoolbook(a, b))
+
+  ## Multiplying by one is the identity.
+  fn test_poly_mul_by_one() -> Unit =
+    let a = sample(5)
+    Std.Test.assert_eq(poly_mul(a, one()), a)
+
+  ## x * x = x^2, so only coefficient 2 is set.
+  fn test_poly_mul_x_squared() -> Unit =
+    let x = set_at(zero(), 1, 1)
+    let sq = poly_mul(x, x)
+    Std.Test.assert_eq(nth(sq, 2, 0), 1)
+
+  ## x * x = x^2 leaves coefficient 0 clear.
+  fn test_poly_mul_x_squared_zero() -> Unit =
+    let x = set_at(zero(), 1, 1)
+    let sq = poly_mul(x, x)
+    Std.Test.assert_eq(nth(sq, 0, 0), 0)
+
+  ## x^255 * x = x^256 = -1, so the result is q - 1 at coefficient 0.
+  fn test_poly_mul_wraps_negacyclically() -> Unit =
+    let x255 = set_at(zero(), 255, 1)
+    let x = set_at(zero(), 1, 1)
+    let prod = poly_mul(x255, x)
+    Std.Test.assert_eq(nth(prod, 0, 0), 3328)
+
+  fn test_poly_add_identity() -> Unit =
+    let a = sample(13)
+    Std.Test.assert_eq(poly_add(a, zero()), a)
+
+  fn test_poly_sub_self() -> Unit =
+    let a = sample(17)
+    Std.Test.assert_eq(poly_sub(a, a), zero())
