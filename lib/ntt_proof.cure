@@ -1,0 +1,73 @@
+proof MlKem.NttProof
+  ## Kernel-checked theorems about the NTT's butterfly stage structure.
+  ##
+  ## Every binding here inhabits `Equivalent(T, a, b)` and is checked by
+  ## Cure's dependent kernel. Nothing is a runtime token, a test, or an
+  ## `assume`: a binding that does not prove its stated proposition is
+  ## rejected at `cure check` time.
+  ##
+  ## A `proof` container accepts only propositional-equality bindings
+  ## (`PROOF SHAPE MISMATCH [E026]` otherwise), so the supporting definitions
+  ## live in `MlKem.NttStages`.
+  ##
+  ## ## What this does and does not establish
+  ##
+  ## It establishes the depths of the actual forward and backward schedules,
+  ## their root-index relationship, and stage-count constructor equations.
+  ##
+  ## It does **not** establish `inv_ntt(ntt(x)) = x`, or anything else about
+  ## `Z_q` arithmetic. Arithmetic propositions are now writable, but the
+  ## modular laws and butterfly invariants still need proofs. See
+  ## `ASSESSMENT.md` for the remaining obligations.
+
+  use Std.Equivalent
+  use Std.Nat
+  use MlKem.NttStages
+
+  ## Both concrete schedules contain exactly seven stages.
+  fn forward_seven() -> Equivalent(Nat, stages(forward()), S(S(S(S(S(S(S(Z())))))))) = proof chain
+    stages(forward()) == S(S(S(S(S(S(S(Z())))))))
+    because simplify
+
+  fn backward_seven() -> Equivalent(Nat, stages(backward()), S(S(S(S(S(S(S(Z())))))))) = proof chain
+    stages(backward()) == S(S(S(S(S(S(S(Z())))))))
+    because simplify
+
+  ## Each inverse starting index is twice the forward index minus one.
+  ## Integer arithmetic here is primitive, not modular arithmetic.
+  fn inverse_index(l: Level) -> Equivalent(Int, inverse_k(l), 2 * forward_k(l) - 1) = match l
+    Done -> proof chain
+      inverse_k(Done) == 2 * forward_k(Done) - 1
+      because simplify
+    L2(rest) -> proof chain
+      inverse_k(L2(rest)) == 2 * forward_k(L2(rest)) - 1
+      because simplify
+    L4(rest) -> proof chain
+      inverse_k(L4(rest)) == 2 * forward_k(L4(rest)) - 1
+      because simplify
+    L8(rest) -> proof chain
+      inverse_k(L8(rest)) == 2 * forward_k(L8(rest)) - 1
+      because simplify
+    L16(rest) -> proof chain
+      inverse_k(L16(rest)) == 2 * forward_k(L16(rest)) - 1
+      because simplify
+    L32(rest) -> proof chain
+      inverse_k(L32(rest)) == 2 * forward_k(L32(rest)) - 1
+      because simplify
+    L64(rest) -> proof chain
+      inverse_k(L64(rest)) == 2 * forward_k(L64(rest)) - 1
+      because simplify
+    L128(rest) -> proof chain
+      inverse_k(L128(rest)) == 2 * forward_k(L128(rest)) - 1
+      because simplify
+
+  ## The terminal state has no stages left.
+  fn stages_done_empty() -> Equivalent(Nat, stages(Done), Z()) = stages.Done()
+
+  ## One descent step removes exactly one stage.
+  ##
+  ## This is the per-level lemma the full transform argument would consume.
+  fn stages_l2(rest: Level) -> Equivalent(Nat, stages(L2(rest)), S(stages(rest))) = stages.L2(rest)
+
+  ## The same, one level up.
+  fn stages_l128(rest: Level) -> Equivalent(Nat, stages(L128(rest)), S(stages(rest))) = stages.L128(rest)

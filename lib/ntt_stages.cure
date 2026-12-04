@@ -1,0 +1,141 @@
+mod MlKem.NttStages
+  ## The NTT's butterfly stages, as a genuinely recursive inductive type.
+  ##
+  ## `MlKem.Ntt` used to drive the transform with an `Int` counter that halves
+  ## (`128 -> 64 -> ... -> 2`). That recursion is not a constructor descent
+  ## recognised by the totality checker.
+  ##
+  ## This module reifies the same seven stages as constructors that each carry
+  ## their successor. Structural recursion then becomes possible, and the
+  ## theorems in `MlKem.NttProof` can be checked by the kernel.
+  ##
+  ## Since the refactor, `MlKem.Ntt` no longer carries a stage counter: both
+  ## the forward and the inverse transform consume this type, so the level
+  ## chain the proofs talk about and the level chain the code walks are the
+  ## same object. This does not certify the integer-counter butterfly workers.
+  ## `MlKem.Ntt.ntt/1` is `ntt_stages(f, zetas(), forward())` and
+  ## `MlKem.Ntt.inv_ntt/1` is `inv_ntt_stages(f, zetas(), backward())`.
+
+  use Std.Nat
+
+  ## The seven butterfly levels of FIPS 203 Algorithm 9, plus the terminal
+  ## state. Each stage carries the next, so `stages` recurses structurally.
+  type Level = Done | L2(Level) | L4(Level) | L8(Level) | L16(Level) | L32(Level) | L64(Level) | L128(Level)
+
+  ## The number of butterfly stages remaining at `l`.
+  ##
+  ## Structural recursion on the carried subterm, so the totality checker
+  ## accepts it and the kernel can compute with it.
+  fn stages(l: Level) -> Nat = match l
+    Done -> Z()
+    L2(rest) -> S(stages(rest))
+    L4(rest) -> S(stages(rest))
+    L8(rest) -> S(stages(rest))
+    L16(rest) -> S(stages(rest))
+    L32(rest) -> S(stages(rest))
+    L64(rest) -> S(stages(rest))
+    L128(rest) -> S(stages(rest))
+
+  ## The full forward transform, as the level chain it actually walks.
+  ##
+  ## `len` runs 128, 64, ..., 2 (decimation in frequency).
+  @reducible
+  fn forward() -> Level = L128(L64(L32(L16(L8(L4(L2(Done)))))))
+
+  ## The inverse transform's level chain.
+  ##
+  ## `len` runs 2, 4, ..., 128 (decimation in time): the same seven levels in
+  ## the opposite order.
+  @reducible
+  fn backward() -> Level = L2(L4(L8(L16(L32(L64(L128(Done)))))))
+
+  ## Terminal-state predicate.
+  fn done?(l: Level) -> Bool = match l
+    Done -> true
+    _ -> false
+
+  ## The butterfly block length at this level.
+  ##
+  ## 128 at `L128`, 64 at `L64`, ..., 2 at `L2`. This is a total case
+  ## analysis, not a recursive function. `Done` has a sentinel length that
+  ## the transform never uses.
+  fn len(l: Level) -> Int = match l
+    Done -> 2
+    L2(_) -> 2
+    L4(_) -> 4
+    L8(_) -> 8
+    L16(_) -> 16
+    L32(_) -> 32
+    L64(_) -> 64
+    L128(_) -> 128
+
+  ## Number of smaller butterfly levels: 0 at `L2` through 6 at `L128`.
+  ## This is not the root-table index and is not the number of preceding
+  ## stages in the forward schedule.
+  fn stages_above(l: Level) -> Int = match l
+    Done -> 7
+    L2(_) -> 0
+    L4(_) -> 1
+    L8(_) -> 2
+    L16(_) -> 3
+    L32(_) -> 4
+    L64(_) -> 5
+    L128(_) -> 6
+
+  ## The forward zeta-table index `k` for the stage at `l`.
+  ##
+  ## FIPS 203 Algorithm 9 starts `k` at 1 and advances it by the block count
+  ## `256 / (2 * len)` at each stage. Walking `len` = 128, 64, ..., 2 therefore
+  ## visits `k` = 1, 2, 4, 8, 16, 32, 64 — each value is the SUM of all the
+  ## block counts already consumed, which is what the old `Int`-counter
+  ## recursion computed incrementally as `k + blocks`.
+  ##
+  ## This is `128 / len(l)` for nonterminal levels, not `stages_above(l)`.
+  ## Literal cases expose the schedule to checked computation. The `Done`
+  ## index is a sentinel and is never used to access the root table.
+  fn forward_k(l: Level) -> Int = match l
+    Done -> 128
+    L2(_) -> 64
+    L4(_) -> 32
+    L8(_) -> 16
+    L16(_) -> 8
+    L32(_) -> 4
+    L64(_) -> 2
+    L128(_) -> 1
+
+  ## The inverse zeta-table index at `l`.
+  ##
+  ## Algorithm 10 is the mirror image: it starts `k` at 127 and SUBTRACTS the
+  ## block count at each stage, walking `len` = 2, 4, ..., 128. That visits
+  ## `k` = 127, 63, 31, 15, 7, 3, 1.
+  ##
+  ## The relation to `forward_k` is `2 * forward_k(l) - 1`, NOT
+  ## `127 - forward_k(l)`: the inverse walk SUBTRACTS a block count that
+  ## HALVES (64, 32, 16, ...), so its index sequence is `127, 63, 31, ...` =
+  ## `2*64-1, 2*32-1, 2*16-1, ...`. Written per constructor for the same
+  ## definitional-reduction reason as `forward_k`.
+  fn inverse_k(l: Level) -> Int = match l
+    Done -> 255
+    L2(_) -> 127
+    L4(_) -> 63
+    L8(_) -> 31
+    L16(_) -> 15
+    L32(_) -> 7
+    L64(_) -> 3
+    L128(_) -> 1
+
+  ## The next level down, or `Done` at the bottom.
+  ##
+  ## This is the descent step the transform's recursion takes, exposed so the
+  ## driver can recurse structurally on the carried subterm instead of
+  ## reconstructing a level from an integer.
+  fn next(l: Level) -> Level = match l
+    Done -> Done
+    L2(rest) -> rest
+    L4(rest) -> rest
+    L8(rest) -> rest
+    L16(rest) -> rest
+    L32(rest) -> rest
+    L64(rest) -> rest
+    L128(rest) -> rest
+

@@ -1,0 +1,64 @@
+mod MlKem.NttProofTest
+  ## Runtime checks that accompany the kernel-checked theorems in
+  ## `MlKem.NttProof`.
+  ##
+  ## The theorems themselves are checked at compile time; these tests
+  ## confirm the *definitions* they speak about compute the values the
+  ## theorems describe. They are evidence about the model, not a substitute
+  ## for the proof.
+
+  use Std.Test
+  use Std.Nat
+  use MlKem.NttStages
+  use MlKem.NttProof
+
+  ## The forward transform walks seven levels.
+  fn test_forward_is_seven_deep() -> Unit =
+    Std.Test.assert_eq(stages(forward()), S(S(S(S(S(S(S(Z()))))))))
+
+  ## The terminal state has no stages left.
+  fn test_done_has_no_stages() -> Unit = Std.Test.assert_eq(stages(Done()), Z())
+
+  ## Each descent step removes exactly one stage.
+  fn test_one_step_removes_one() -> Unit =
+    Std.Test.assert_eq(stages(L2(Done())), S(Z()))
+
+  ## The full chain counts down to zero.
+  fn test_chain_counts_down() -> Unit =
+    Std.Test.assert_eq(stages(L128(L64(L32(L16(L8(L4(L2(Done())))))))), S(S(S(S(S(S(S(Z()))))))))
+
+  ## `done?` distinguishes the terminal state.
+  fn test_done_predicate() -> Unit = Std.Test.assert(done?(Done()))
+
+  ## `done?` rejects a non-terminal state.
+  fn test_not_done_predicate() -> Unit = Std.Test.assert(done?(L2(Done())) == false)
+
+  fn test_backward_is_seven_deep() -> Unit =
+    Std.Test.assert_eq(stages(backward()), S(S(S(S(S(S(S(Z()))))))))
+
+  fn test_forward_lengths() -> Unit =
+    Std.Test.assert_eq(lengths(forward()), [128, 64, 32, 16, 8, 4, 2])
+
+  fn test_backward_lengths() -> Unit =
+    Std.Test.assert_eq(lengths(backward()), [2, 4, 8, 16, 32, 64, 128])
+
+  fn test_forward_root_indices() -> Unit =
+    Std.Test.assert_eq(forward_indices(forward()), [1, 2, 4, 8, 16, 32, 64])
+
+  fn test_backward_root_indices() -> Unit =
+    Std.Test.assert_eq(inverse_indices(backward()), [127, 63, 31, 15, 7, 3, 1])
+
+  fn test_terminal_next_is_terminal() -> Unit =
+    Std.Test.assert_eq(next(Done()), Done())
+
+  local fn lengths(l: Level) -> List(Int) = match l
+    Done -> []
+    _ -> [len(l) | lengths(next(l))]
+
+  local fn forward_indices(l: Level) -> List(Int) = match l
+    Done -> []
+    _ -> [forward_k(l) | forward_indices(next(l))]
+
+  local fn inverse_indices(l: Level) -> List(Int) = match l
+    Done -> []
+    _ -> [inverse_k(l) | inverse_indices(next(l))]

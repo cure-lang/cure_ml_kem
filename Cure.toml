@@ -6,7 +6,7 @@ edition = "2026"
 [dependencies]
 
 [compiler]
-type_check = false
+type_check = true
 optimize = false
 # stdlib_path = "/path/to/cure/_build/cure/ebin"
 

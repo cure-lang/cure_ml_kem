@@ -7,9 +7,10 @@ NIST in FIPS 203 (August 2024), derived from the CRYSTALS-Kyber submission. It
 provides key generation, encapsulation, and decapsulation over the ring
 `Z_q[x]/(x^256 + 1)` with `q = 3329`.
 
-**Status: complete and conformant.** All three parameter sets (ML-KEM-512,
+**Status: functional implementation with ACVP-vector coverage.** All three parameter sets (ML-KEM-512,
 ML-KEM-768, ML-KEM-1024) reproduce the official NIST ACVP test vectors byte for
 byte — ciphertexts, shared secrets, and decapsulation alike.
+This is not a formal proof of ML-KEM correctness or cryptographic security.
 
 ## Modules
 
@@ -18,6 +19,8 @@ byte — ciphertexts, shared secrets, and decapsulation alike.
 | Byte/bit primitives | `MlKem.Bits` | byte packing, 16-bit words, 12-bit coefficient pairs |
 | Modular arithmetic | `MlKem.ModQ` | `Z_3329` arithmetic, `Compress_d` / `Decompress_d` |
 | Transforms | `MlKem.Ntt` | forward/inverse NTT, `MultiplyNTTs` |
+| Stage model | `MlKem.NttStages` | recursive forward/inverse butterfly schedules |
+| Stage proofs | `MlKem.NttProof` | kernel-checked schedule depths and root-index relation |
 | Polynomials | `MlKem.Poly` | vectors, `ByteEncode_d` / `ByteDecode_d` |
 | Sampling | `MlKem.Sample` | `H`, `G`, `J`, `PRF`, `XOF`, `SampleNTT`, `SamplePolyCBD` |
 | PKE core | `MlKem.Kpke` | K-PKE keygen / encrypt / decrypt (Algorithms 13–15) |
@@ -59,6 +62,8 @@ let enc = encapsulate_from(keys.1, m, p)
     lib/bits.cure             byte and bit primitives
     lib/modq.cure             Z_3329 arithmetic and compression
     lib/ntt.cure              number-theoretic transform
+    lib/ntt_stages.cure       recursive stage model used by the transform
+    lib/ntt_proof.cure        checked stage-schedule theorems
     lib/poly.cure             polynomials, vectors, byte encoding
     lib/sample.cure           hashes, XOF, rejection and CBD sampling
     lib/kpke.cure             K-PKE (IND-CPA core)
@@ -110,7 +115,7 @@ returns a `Binary` rather than a `Result`, and why
 
 ## Test coverage
 
-135 tests, all passing:
+152 tests, all passing:
 
 - arithmetic, compression, and encoding round-trips
 - the NTT against schoolbook multiplication
@@ -118,6 +123,20 @@ returns a `Binary` rather than a `Result`, and why
 - K-PKE round-trips for all three parameter sets
 - ML-KEM round-trips, determinism, and implicit rejection
 - **full FIPS 203 conformance against the official ACVP vectors**
+- forward/inverse stage schedules and modular-arithmetic namespace precedence
+
+## Formal proof scope
+
+The six theorems in `MlKem.NttProof` establish both seven-stage schedule
+depths, the forward/inverse root-index relationship, and stage-count defining
+equations. The concrete schedules are reducible across module boundaries,
+and both NTT drivers recurse on constructor-bound tails.
+
+These are not proofs of butterfly correctness, transform round-trips, or
+ML-KEM correctness. Integer-counter workers still need totality arguments,
+and the modular arithmetic and list-bound invariants remain to be proved.
+Package `.cureproof` export is also a separate unresolved toolchain issue.
+See [ASSESSMENT.md](ASSESSMENT.md) for the audit and remaining obligations.
 
 ## References
 

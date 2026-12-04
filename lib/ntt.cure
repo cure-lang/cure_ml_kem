@@ -13,8 +13,8 @@ mod MlKem.Ntt
   ## A polynomial is a `List(Int)` of 256 coefficients, each in `[0, q)`.
   ## The transform is *not* normalised (no division by 256) and it is
   ## applied in the "bit-reversed" order that FIPS 203 fixes, so
-  ## `ntt` followed by `inv_ntt` returns the input scaled by 256.
-  ## `poly_mul` therefore divides by 256 at the end.
+  ## `ntt` followed by `inv_ntt` returns the input scaled by 128.
+  ## `poly_mul` therefore multiplies by `128^-1` at the end.
   ##
   ## ## Zeta table
   ##
@@ -26,6 +26,7 @@ mod MlKem.Ntt
   use Std.List
   use MlKem.ModQ
   use MlKem.Bits
+  use MlKem.NttStages
 
   ## The ring degree: `x^256 + 1`.
   fn n() -> Int = 256
@@ -80,16 +81,24 @@ mod MlKem.Ntt
   ## `k` is a running index into the zeta table that starts at 1 and advances
   ## by the block count at each stage; across the seven stages it consumes
   ## exactly entries 1..127. The output is in bit-reversed order.
-  fn ntt(f: List(Int)) -> List(Int) = ntt_levels(f, zetas(), 128, 1)
+  fn ntt(f: List(Int)) -> List(Int) = ntt_stages(f, zetas(), forward())
 
-  ## Worker: `len` halves at each stage, `k` advances by the block count.
-  local fn ntt_levels(f: List(Int), zs: List(Int), len: Int, k: Int) -> List(Int) =
-    pickup
-      len < 2 -> f
-      else ->
-        let blocks = 256 / (2 * len)
-        let f2 = ntt_pass(f, zs, len, k, 0)
-        ntt_levels(f2, zs, len / 2, k + blocks)
+  ## Worker: one butterfly stage per `Level` constructor.
+  ##
+  ## Each recursive call consumes a constructor-bound tail. The butterfly
+  ## workers still use integer counters, so this outer structural descent alone
+  ## does not certify totality of the full transform.
+  ## Stage lengths and root indices are fixed by the seven-level schedule.
+  local fn ntt_stages(f: List(Int), zs: List(Int), l: Level) -> List(Int) =
+    match l
+      Done -> f
+      L2(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
+      L4(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
+      L8(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
+      L16(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
+      L32(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
+      L64(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
+      L128(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
 
   ## One stage of butterflies. `start` walks the block starts; the block
   ## index `start / (2 * len)` selects the root `k + blk`.
@@ -118,7 +127,7 @@ mod MlKem.Ntt
 
   ## Inverse NTT (FIPS 203 Algorithm 10). Returns the input scaled by 128;
   ## callers that need the true inverse multiply by `inv(128)`.
-  fn inv_ntt(f: List(Int)) -> List(Int) = inv_ntt_levels(f, zetas(), 2, 127)
+  fn inv_ntt(f: List(Int)) -> List(Int) = inv_ntt_stages(f, zetas(), backward())
 
   ## Worker: `len` doubles 2 -> 128 while `k` descends through `zetas`.
   ##
@@ -126,13 +135,16 @@ mod MlKem.Ntt
   ## count at each stage. It reads the *forward* zeta table, not a reversed
   ## one: the inverse butterfly already negates the difference (`b - a`
   ## instead of `a - b`), which is what inverts the root.
-  local fn inv_ntt_levels(f: List(Int), zs: List(Int), len: Int, k: Int) -> List(Int) =
-    pickup
-      len > 128 -> f
-      else ->
-        let blocks = 256 / (2 * len)
-        let f2 = inv_ntt_pass(f, zs, len, k, 0)
-        inv_ntt_levels(f2, zs, len * 2, k - blocks)
+  local fn inv_ntt_stages(f: List(Int), zs: List(Int), l: Level) -> List(Int) =
+    match l
+      Done -> f
+      L2(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
+      L4(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
+      L8(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
+      L16(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
+      L32(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
+      L64(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
+      L128(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
 
   ## One inverse stage. `start` walks the block starts; block `blk` uses the
   ## root `zs[k - blk]`.
