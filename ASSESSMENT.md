@@ -74,8 +74,9 @@ export and replay `:kernel_proof` certificates:
   and `Cure.Core.Kernel.check_def/2`, verifying owner matching, statement
   equality, absence of holes/externs, and totality certification.
 - `../cure-lang/cure verify --strict` collects and replays both certificates
-  (23 theorems total) and fails closed on tampered bodies, statements, holes,
-  missing definitions, or non-total proofs.
+  (23 authored theorems plus 42 generated defining-equation lemmas) and fails
+  closed on tampered bodies, statements, holes, missing definitions, or
+  non-total proofs.
 
 ## What is not proved
 

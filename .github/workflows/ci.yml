@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      cure_ref:
+        description: "cure-lang ref (branch, tag, or SHA) to build the compiler from"
+        required: false
+        type: string
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  toolchain:
+    name: Cure toolchain (${{ matrix.os }} / Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        elixir: ["1.20"]
+        otp: ["29"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Cure toolchain
+        uses: cure-lang/cure-lang/.github/actions/setup-cure@main
+        with:
+          cure-ref: ${{ inputs.cure_ref || vars.CURE_REF || 'main' }}
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+
+      - name: Environment and project health (cure doctor)
+        run: cure doctor
+
+      - name: Check formatting (cure fmt --check)
+        run: cure fmt --check
+
+      - name: Compile library (cure compile)
+        run: cure compile lib/
+
+      - name: Type-check proof modules (cure check)
+        run: |
+          shopt -s nullglob
+          proof_files=(lib/*_proof.cure)
+          if [ "${#proof_files[@]}" -eq 0 ]; then
+            echo "No lib/*_proof.cure files found" >&2
+            exit 1
+          fi
+          for f in "${proof_files[@]}"; do
+            cure check "$f"
+          done
+
+      - name: Verify proof certificates (cure verify --strict)
+        run: cure verify --strict
+
+      - name: Run tests and doctests (cure test --doctests)
+        run: cure test --doctests
+
+      - name: Run end-to-end demo (cure run)
+        run: cure run lib/demo.cure
+
+      - name: Generate documentation (cure doc)
+        if: runner.os == 'Linux'
+        run: cure doc lib/
+
+      - name: Dry-run package build (cure publish --dry-run --hex)
+        if: runner.os == 'Linux'
+        run: cure publish --dry-run --hex
+
+      - name: Upload generated docs
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cure-ml-kem-docs
+          path: _build/cure/doc
+          if-no-files-found: error
