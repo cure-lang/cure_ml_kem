@@ -5,92 +5,106 @@ This assessment covers the local Cure 0.38.0 work for
 
 ## What is established
 
-`lib/ntt_stages.cure` defines a recursive `Level` type. Both transform
-drivers in `lib/ntt.cure` consume its constructor-bound tails, using the
-same `len`, `forward_k`, and `inverse_k` tables described by the proofs.
+### 1. Stage schedule, bounds, and totality (`MlKem.NttStages`, `MlKem.Ntt`, `MlKem.NttProof`, `MlKem.ModQ`)
 
-`lib/ntt_proof.cure` contains six kernel-checked equality theorems:
+`lib/ntt_stages.cure` defines a recursive `Level` type and its per-level
+`len`, `blocks`, `forward_k`, and `inverse_k` tables. Both transform drivers
+in `lib/ntt.cure` consume `Level` constructor-bound tails, and every recursive
+worker in `lib/ntt.cure` (`zetas_from`, `inv_zetas_from`, `ntt_stage`,
+`ntt_stages`, `ntt_pass`, `ntt_butterflies`, `inv_ntt_stage`,
+`inv_ntt_stages`, `inv_ntt_pass`, `inv_ntt_butterflies`, `pointwise_pairs`,
+`zeros_nat`) as well as `MlKem.ModQ.pow` / `pow_bits` is structurally recursive
+on `Level` or `Nat` and certified `@total(true)` by Cure's totality checker.
 
-- `forward_seven`: the actual forward schedule has seven stages.
-- `backward_seven`: the actual backward schedule has seven stages.
-- `inverse_index`: for every level, `inverse_k(l) = 2 * forward_k(l) - 1`.
-  Its `Done` case concerns sentinel values, not a root-table access.
-- `stages_done_empty`: the terminal level has zero stages.
-- `stages_l2` and `stages_l128`: these constructors add one stage.
+`lib/ntt_proof.cure` contains 12 kernel-checked `Equivalent` theorems:
 
-The concrete schedules are explicitly `@reducible`: a consumer needs their
-bodies to compute across the module boundary. Without that annotation the
-interface deliberately hides ordinary runtime definitions. This is not a
-failure of recursive computation or a reason to weaken the kernel.
+- `forward_seven`, `backward_seven`: both concrete schedules have seven stages.
+- `inverse_index`: for every level, `inverse_k(l) = 2 * forward_k(l) - 1`
+  (the `Done` case concerns sentinel values, not a root-table access).
+- `stages_done_empty`, `stages_l2`, `stages_l128`: stage-count equations.
+- `stage_coverage`: every non-terminal level satisfies
+  `blocks(l) * (2 * len(l)) == 256`.
+- `forward_k_in_bounds`, `inverse_k_in_bounds`: every non-terminal forward and
+  inverse stage accesses only root-table entries in `[1, 127]`.
+- `inverse_range_matches_forward`: every non-terminal inverse stage walks the
+  exact same root slice `[forward_k(l), inverse_k(l)]` in reverse order.
+- `zeros_nat_length`, `zero_poly_length`: `zeros_nat(n)` has length `n` for
+  every `n : Nat`, and `zero()` has length `nat256()`.
 
-The former `stages_self` theorem has been replaced. It proved only
-`stages(l) = stages(l)`; binding unused induction hypotheses did not prove
-anything about schedule depth or transform correctness.
+### 2. Modular arithmetic and butterfly proofs (`MlKem.ButterflyModel`, `MlKem.ButterflyProof`)
 
-## Arithmetic is now expressible
+`lib/butterfly_model.cure` models the FIPS 203 forward and inverse butterflies
+over `Std.Proof.IntOrder`'s total inductive `Int` operations and defines the
+universal modular congruence family `CongMod(q, x, y)` (`x - y == q * k`).
+It proves universally for all integers:
 
-Cure accepts arithmetic in proposition arguments, including signed
-operands, `%`, and bitwise operators. Arithmetic terms remain distinct from
-Boolean propositions and are not automatically wrapped in `IsTrue`.
-Typed arithmetic lowering handles Float variables as well as integer
-expressions.
+- integer ring laws extending `Std.Proof.IntOrder` (`multiply_int`
+  distributivity, negation, associativity, and subtraction identities);
+- exact single-butterfly round-trip identities:
+  - `butterfly_roundtrip_hi`: `(a + z*b) + (a - z*b) == 2 * a`
+  - `butterfly_roundtrip_lo`: `z_inv * ((a - z*b) - (a + z*b)) == (-(z_inv * z)) * (2 * b)`
+- `CongMod` reflexivity, symmetry, transitivity, and congruence under
+  addition, negation, subtraction, and right multiplication;
+- `butterfly_inverse_hi_mod` and `butterfly_inverse_lo_mod`: whenever
+  `z_inv * z ≡ -1 (mod q)`, `inv_butterfly(fwd_butterfly(a, b, z), z_inv)` is
+  congruent to `(2 * a, 2 * b) (mod q)`;
+- `seven_doublings_eq_128`: seven stage doublings multiply by `128 = 2^7`;
+- `normalise_factor_mod`: whenever `inv_factor * scale_factor ≡ 1 (mod q)`,
+  multiplying `scale_factor * x` by `inv_factor` recovers `x (mod q)`.
 
-The ambient `Std.Arithmetic.Int` API provides reducible `add`, `sub`, and
-`mul`. An explicit `use MlKem.ModQ` takes precedence over those ambient
-names. The namespace tests pin modular addition, subtraction, multiplication,
-and the distinction between signed remainder and `mod_q`.
+`lib/butterfly_proof.cure` is a `proof` container with 11 kernel-checked
+`Equivalent` theorems exposing the universal butterfly round-trip equalities,
+`forward_schedule_scales_by_128`, `backward_schedule_scales_by_128`, and
+concrete `MlKem.ModQ` checks (`mod_q(3329) == 0`, `mod_q(-1) == 3328`,
+`add(3328, 2) == 1`, `sub(0, 1) == 3328`, `mul(128, 3303) == 1`, and the
+`L128` / `L64` root-pair identities `mul(1729, 1729) == 3328` and
+`mul(2580, 3289) == 3328`).
 
-An ambient integer function named `rem` was an actual regression: it captured
-the inferred remainder index in `Std.Data.Suffix` constructors. Restricting
-the new ambient API to the three requested helpers fixes it without changing
-Suffix or the kernel. Both direct elaboration and an isolated canonical
-stdlib build with HEAD sources pass; the claimed pristine-baseline Suffix
-failure was not reproduced.
+### 3. Kernel-replayable `.cureproof` export and verification
+
+In `../cure-lang`, `Cure.Project.Proof` and `Cure.Project.Proof.Verifier` now
+export and replay `:kernel_proof` certificates:
+
+- `Cure.Project.Proof.collect/1` checks every `lib/**/*.cure` file without
+  suppressing compile errors, fixes `deposit/1` so multiple certificates are
+  accumulated rather than clobbered, and exports a `:kernel_proof` certificate
+  for every `proof` container (`MlKem.ButterflyProof`, `MlKem.NttProof`).
+- `Cure.Project.Proof.Verifier.verify_one/2` replays every theorem in a
+  `:kernel_proof` certificate directly through `Cure.Core.Kernel.check_def_type/2`
+  and `Cure.Core.Kernel.check_def/2`, verifying owner matching, statement
+  equality, absence of holes/externs, and totality certification.
+- `../cure-lang/cure verify --strict` collects and replays both certificates
+  (23 theorems total) and fails closed on tampered bodies, statements, holes,
+  missing definitions, or non-total proofs.
 
 ## What is not proved
 
-These theorems concern the stage model, not the butterfly calculations.
-In particular, they do not establish:
+These theorems establish stage schedules, bounds, totality of `MlKem.Ntt` and
+`MlKem.ModQ.pow`, universal single-butterfly inverse algebra modulo `q`, and
+7-stage `128`-scaling/normalisation. They do **not** yet establish:
 
-- totality of the complete transform: butterfly, table-generation, and other
-  workers still recurse on integer counters;
-- coefficient-list lengths or bounds of every list/root-table access;
-- the modular arithmetic laws needed by the butterflies;
-- `inv_ntt_normalised(ntt(f)) = f` or polynomial multiplication correctness;
+- end-to-end 256-point `inv_ntt_normalised(ntt(f)) = f` or `poly_mul`
+  equivalence to schoolbook multiplication in `Z_q[x]/(x^256 + 1)`;
+- coefficient-list length preservation through `set_at`, `ntt_butterflies`,
+  `ntt_pass`, `ntt`, and `inv_ntt` for arbitrary 256-element lists;
+- equivalence between primitive `%`-based `MlKem.ModQ` and `CongMod(3329, _, _)`
+  for arbitrary open integer inputs;
+- totality of higher-layer integer-counter workers outside `MlKem.Ntt` and
+  `MlKem.ModQ` (e.g. `lib/bits.cure`, `lib/poly.cure`, `lib/sample.cure`,
+  `lib/kpke.cure`, `lib/mlkem.cure`);
 - K-PKE or ML-KEM correctness, or cryptographic security.
 
-The unnormalised inverse scales by **128**, not 256. A seven-stage count
-does not prove this arithmetic identity. The existing round-trip,
-schoolbook-negacyclic multiplication, and official ACVP-vector tests remain
-runtime evidence, not universal proofs.
-
-The hash functions and CSPRNG are foreign trust roots. A cryptographic
-security theorem would additionally need an explicit probabilistic model and
-security assumptions; no impossibility claim about Cure's expressiveness is
-made here.
-
-## Package proof artifacts
-
-`cure verify --strict` is separate from checking these source proofs. The
-current compiler has no call site for `Cure.Project.Proof.deposit/1`, so
-publication's collection path does not currently export these proofs as
-`.cureproof` artifacts. The collector also suppresses per-file compile errors,
-and `deposit/1` resets an existing collection table before inserting.
-
-That package-proof subsystem needs a separate, kernel-replayable certificate
-design and tests. Creating a token or receipt merely to make strict
-verification pass would not export the proofs above. No such workaround is
-used here.
+The existing round-trip, schoolbook-negacyclic multiplication, and official
+ACVP-vector tests remain runtime evidence for the full scheme. The hash
+functions and CSPRNG are foreign trust roots.
 
 ## Validation
 
 Use the rebuilt sibling compiler, rather than a stale installed executable:
 
     ../cure-lang/cure check lib/ntt_proof.cure
+    ../cure-lang/cure check lib/butterfly_proof.cure
     ../cure-lang/cure compile lib
     ../cure-lang/cure test --doctests
+    ../cure-lang/cure verify --strict
     ../cure-lang/cure fmt --check
-
-The proof tests also inspect both complete stage-length/root-index schedules.
-The project manifest requests type checking explicitly; Cure's dependent
-compiler checks source regardless of the legacy `type_check` setting.

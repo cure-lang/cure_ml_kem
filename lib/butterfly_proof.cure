@@ -1,0 +1,90 @@
+proof MlKem.ButterflyProof
+  ## Kernel-checked algebraic proofs for the ML-KEM NTT butterfly and `Z_3329`.
+  ##
+  ## Every binding here inhabits `Equivalent(T, a, b)` and is checked by
+  ## Cure's dependent kernel with zero axioms or runtime tokens.
+  ##
+  ## ## What this establishes
+  ##
+  ## - Universal single-butterfly round-trip identities over inductive `Int`:
+  ##   the upper output recovers `2 * a` and the lower output equals
+  ##   `(-(z_inv * z)) * (2 * b)` for all integers `a, b, z, z_inv`.
+  ## - Walking either concrete seven-stage schedule (`forward()` or
+  ##   `backward()`) multiplies every coefficient by `2^7 = 128`.
+  ## - Concrete `MlKem.ModQ` arithmetic checks: `128 * 3303 == 1 (mod 3329)`,
+  ##   sign normalisation of `-1`, modulus wraparound, and the FIPS 203
+  ##   root-pair identities (`z_inv * z == -1 mod 3329`) for the first two
+  ##   butterfly levels (`L128` and `L64`).
+  ##
+  ## The modular-congruence family `CongMod(q, x, y)` and the universal
+  ## congruence theorems (`butterfly_inverse_hi_mod`, `butterfly_inverse_lo_mod`,
+  ## `normalise_factor_mod`) live in `MlKem.ButterflyModel` because a `proof`
+  ## container admits only `Equivalent` bindings.
+
+  use Std.Equivalent
+  use Std.Proof.IntOrder
+  use MlKem.ModQ
+  use MlKem.NttStages
+  use MlKem.ButterflyModel
+
+  ## Universal upper butterfly round-trip: `(a + z*b) + (a - z*b) == a + a`.
+  fn forward_then_inverse_hi(
+    a: Int, b: Int, z: Int
+  ) -> Equivalent(Int, inv_hi(fwd_hi(a, b, z), fwd_lo(a, b, z)), scale_by_two(a)) =
+    butterfly_roundtrip_hi(a, b, z)
+
+  ## Universal lower butterfly round-trip:
+  ## `z_inv * ((a - z*b) - (a + z*b)) == (-(z_inv * z)) * (b + b)`.
+  fn forward_then_inverse_lo(
+    a: Int, b: Int, z: Int, z_inv: Int
+  ) -> Equivalent(Int,
+    inv_lo(fwd_hi(a, b, z), fwd_lo(a, b, z), z_inv),
+    multiply_int(negate(multiply_int(z_inv, z)), scale_by_two(b))) =
+    butterfly_roundtrip_lo(a, b, z, z_inv)
+
+  ## Walking all seven stages of `forward()` scales any integer by `128`.
+  fn forward_schedule_scales_by_128(
+    x: Int
+  ) -> Equivalent(Int, scale_stages(forward(), x), multiply_int(128, x)) =
+    seven_doublings_eq_128(x)
+
+  ## Walking all seven stages of `backward()` scales any integer by `128`.
+  fn backward_schedule_scales_by_128(
+    x: Int
+  ) -> Equivalent(Int, scale_stages(backward(), x), multiply_int(128, x)) =
+    seven_doublings_eq_128(x)
+
+  ## `q = 3329` reduces to `0` in `MlKem.ModQ`.
+  fn modq_q_reduces_zero() -> Equivalent(Int, mod_q(3329), 0) = proof chain
+    mod_q(3329) == 0
+    because simplify
+
+  ## `-1` normalises to `3328` (not `-1`) in `MlKem.ModQ`.
+  fn modq_neg_one_is_3328() -> Equivalent(Int, mod_q(-1), 3328) = proof chain
+    mod_q(-1) == 3328
+    because simplify
+
+  ## Modular addition wraps modulo `3329`.
+  fn modq_add_wraps() -> Equivalent(Int, add(3328, 2), 1) = proof chain
+    add(3328, 2) == 1
+    because simplify
+
+  ## Modular subtraction wraps into `[0, 3329)`.
+  fn modq_sub_wraps() -> Equivalent(Int, sub(0, 1), 3328) = proof chain
+    sub(0, 1) == 3328
+    because simplify
+
+  ## `3303` is the multiplicative inverse of `128 = 2^7` in `Z_3329`.
+  fn modq_inv_128_is_3303() -> Equivalent(Int, mul(128, 3303), 1) = proof chain
+    mul(128, 3303) == 1
+    because simplify
+
+  ## Level `L128` root pair: `zetas[1] * zetas[1] = 1729 * 1729 ≡ -1 (mod 3329)`.
+  fn modq_l128_root_pair() -> Equivalent(Int, mul(1729, 1729), 3328) = proof chain
+    mul(1729, 1729) == 3328
+    because simplify
+
+  ## Level `L64` root pair: `zetas[2] * zetas[3] = 2580 * 3289 ≡ -1 (mod 3329)`.
+  fn modq_l64_root_pair() -> Equivalent(Int, mul(2580, 3289), 3328) = proof chain
+    mul(2580, 3289) == 3328
+    because simplify

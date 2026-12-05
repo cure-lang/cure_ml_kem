@@ -24,6 +24,7 @@ mod MlKem.Ntt
   ## runtime with `ModQ.pow` rather than hard-coding 128 constants.
 
   use Std.List
+  use Std.Nat
   use MlKem.ModQ
   use MlKem.Bits
   use MlKem.NttStages
@@ -47,13 +48,14 @@ mod MlKem.Ntt
       + shift_left(b3, 3) + shift_left(b4, 2) + shift_left(b5, 1) + b6
 
   ## The full 128-entry zeta table: `zetas[i] = zeta^BitRev7(i)`.
-  fn zetas() -> List(Int) = zetas_from(0)
+  fn zetas() -> List(Int) = zetas_from(0, of_int(128))
 
-  ## Worker for `zetas/0`.
-  local fn zetas_from(i: Int) -> List(Int) =
-    pickup
-      i >= 128 -> []
-      else     -> [pow(zeta(), bit_rev7(i)) | zetas_from(i + 1)]
+  ## Structural worker for `zetas/0`.
+  @total(true)
+  local fn zetas_from(i: Int, remaining: Nat) -> List(Int) =
+    match remaining
+      Z() -> []
+      S(rest) -> [pow(zeta(), bit_rev7(i)) | zetas_from(i + 1, rest)]
 
   ## The 128-entry inverse-zeta table, in the order FIPS 203 Algorithm 10
   ## consumes it: `inv_zetas[i] = zetas[127 - i]`.
@@ -62,13 +64,14 @@ mod MlKem.Ntt
   ## inverse butterfly already negates the difference (`b - a` rather than
   ## `a - b`), which is what turns `zeta` into `zeta^-1`; re-inverting each
   ## root here as well would double the negation and break the round trip.
-  fn inv_zetas() -> List(Int) = inv_zetas_from(0)
+  fn inv_zetas() -> List(Int) = inv_zetas_from(0, of_int(128))
 
-  ## Worker for `inv_zetas/0`.
-  local fn inv_zetas_from(i: Int) -> List(Int) =
-    pickup
-      i >= 128 -> []
-      else     -> [pow(zeta(), bit_rev7(127 - i)) | inv_zetas_from(i + 1)]
+  ## Structural worker for `inv_zetas/0`.
+  @total(true)
+  local fn inv_zetas_from(i: Int, remaining: Nat) -> List(Int) =
+    match remaining
+      Z() -> []
+      S(rest) -> [pow(zeta(), bit_rev7(127 - i)) | inv_zetas_from(i + 1, rest)]
 
   ## Look up entry `i` of the zeta table.
   fn zeta_at(zs: List(Int), i: Int) -> Int = nth(zs, i, 1)
@@ -83,45 +86,55 @@ mod MlKem.Ntt
   ## exactly entries 1..127. The output is in bit-reversed order.
   fn ntt(f: List(Int)) -> List(Int) = ntt_stages(f, zetas(), forward())
 
+  ## Execute one forward butterfly stage for level `l`.
+  @total(true)
+  local fn ntt_stage(f: List(Int), zs: List(Int), l: Level) -> List(Int) =
+    ntt_pass(f, zs, len(l), of_int(len(l)), forward_k(l), 0, of_int(blocks(l)))
+
   ## Worker: one butterfly stage per `Level` constructor.
   ##
-  ## Each recursive call consumes a constructor-bound tail. The butterfly
-  ## workers still use integer counters, so this outer structural descent alone
-  ## does not certify totality of the full transform.
-  ## Stage lengths and root indices are fixed by the seven-level schedule.
+  ## Both this outer stage driver and the inner block/butterfly workers recurse
+  ## structurally on `Level` and `Nat` and are certified total (`@total(true)`).
+  ## Stage lengths, block counts, and root indices are fixed by `MlKem.NttStages`.
+  @total(true)
   local fn ntt_stages(f: List(Int), zs: List(Int), l: Level) -> List(Int) =
     match l
       Done -> f
-      L2(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
-      L4(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
-      L8(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
-      L16(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
-      L32(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
-      L64(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
-      L128(rest) -> ntt_stages(ntt_pass(f, zs, len(l), forward_k(l), 0), zs, rest)
+      L2(rest) -> ntt_stages(ntt_stage(f, zs, l), zs, rest)
+      L4(rest) -> ntt_stages(ntt_stage(f, zs, l), zs, rest)
+      L8(rest) -> ntt_stages(ntt_stage(f, zs, l), zs, rest)
+      L16(rest) -> ntt_stages(ntt_stage(f, zs, l), zs, rest)
+      L32(rest) -> ntt_stages(ntt_stage(f, zs, l), zs, rest)
+      L64(rest) -> ntt_stages(ntt_stage(f, zs, l), zs, rest)
+      L128(rest) -> ntt_stages(ntt_stage(f, zs, l), zs, rest)
 
-  ## One stage of butterflies. `start` walks the block starts; the block
-  ## index `start / (2 * len)` selects the root `k + blk`.
-  local fn ntt_pass(f: List(Int), zs: List(Int), len: Int, k: Int, start: Int) -> List(Int) =
-    pickup
-      start >= 256 -> f
-      else ->
-        let blk = start / (2 * len)
-        let z = zeta_at(zs, k + blk)
-        let f2 = ntt_butterflies(f, z, start, 0, len)
-        ntt_pass(f2, zs, len, k, start + 2 * len)
+  ## One stage of butterflies, recursing structurally over the remaining block
+  ## count `remaining`. `k` advances by 1 per block.
+  @total(true)
+  local fn ntt_pass(
+    f: List(Int), zs: List(Int), len: Int, len_steps: Nat, k: Int, start: Int, remaining: Nat
+  ) -> List(Int) =
+    match remaining
+      Z() -> f
+      S(rest) ->
+        let z = zeta_at(zs, k)
+        let f2 = ntt_butterflies(f, z, start, 0, len, len_steps)
+        ntt_pass(f2, zs, len, len_steps, k + 1, start + 2 * len, rest)
 
-  ## The `len` butterflies inside one block, `j` in `[0, len)`.
-  local fn ntt_butterflies(f: List(Int), z: Int, start: Int, j: Int, len: Int) -> List(Int) =
-    pickup
-      j >= len -> f
-      else ->
+  ## The `len` butterflies inside one block, recursing structurally on `remaining`.
+  @total(true)
+  local fn ntt_butterflies(
+    f: List(Int), z: Int, start: Int, j: Int, len: Int, remaining: Nat
+  ) -> List(Int) =
+    match remaining
+      Z() -> f
+      S(rest) ->
         let i = start + j
         let a = nth(f, i, 0)
         let b = nth(f, i + len, 0)
         let t = mul(z, b)
         let f2 = set_at(f, i + len, sub(a, t))
-        ntt_butterflies(set_at(f2, i, add(a, t)), z, start, j + 1, len)
+        ntt_butterflies(set_at(f2, i, add(a, t)), z, start, j + 1, len, rest)
 
   # -- Inverse NTT ------------------------------------------------------------
 
@@ -129,46 +142,57 @@ mod MlKem.Ntt
   ## callers that need the true inverse multiply by `inv(128)`.
   fn inv_ntt(f: List(Int)) -> List(Int) = inv_ntt_stages(f, zetas(), backward())
 
+  ## Execute one inverse butterfly stage for level `l`.
+  @total(true)
+  local fn inv_ntt_stage(f: List(Int), zs: List(Int), l: Level) -> List(Int) =
+    inv_ntt_pass(f, zs, len(l), of_int(len(l)), inverse_k(l), 0, of_int(blocks(l)))
+
   ## Worker: `len` doubles 2 -> 128 while `k` descends through `zetas`.
   ##
   ## FIPS 203 Algorithm 10 starts `k` at 127 and decrements it by the block
   ## count at each stage. It reads the *forward* zeta table, not a reversed
   ## one: the inverse butterfly already negates the difference (`b - a`
   ## instead of `a - b`), which is what inverts the root.
+  @total(true)
   local fn inv_ntt_stages(f: List(Int), zs: List(Int), l: Level) -> List(Int) =
     match l
       Done -> f
-      L2(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
-      L4(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
-      L8(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
-      L16(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
-      L32(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
-      L64(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
-      L128(rest) -> inv_ntt_stages(inv_ntt_pass(f, zs, len(l), inverse_k(l), 0), zs, rest)
+      L2(rest) -> inv_ntt_stages(inv_ntt_stage(f, zs, l), zs, rest)
+      L4(rest) -> inv_ntt_stages(inv_ntt_stage(f, zs, l), zs, rest)
+      L8(rest) -> inv_ntt_stages(inv_ntt_stage(f, zs, l), zs, rest)
+      L16(rest) -> inv_ntt_stages(inv_ntt_stage(f, zs, l), zs, rest)
+      L32(rest) -> inv_ntt_stages(inv_ntt_stage(f, zs, l), zs, rest)
+      L64(rest) -> inv_ntt_stages(inv_ntt_stage(f, zs, l), zs, rest)
+      L128(rest) -> inv_ntt_stages(inv_ntt_stage(f, zs, l), zs, rest)
 
-  ## One inverse stage. `start` walks the block starts; block `blk` uses the
-  ## root `zs[k - blk]`.
-  local fn inv_ntt_pass(f: List(Int), zs: List(Int), len: Int, k: Int, start: Int) -> List(Int) =
-    pickup
-      start >= 256 -> f
-      else ->
-        let blk = start / (2 * len)
-        let z = zeta_at(zs, k - blk)
-        let f2 = inv_ntt_butterflies(f, z, start, 0, len)
-        inv_ntt_pass(f2, zs, len, k, start + 2 * len)
+  ## One inverse stage, recursing structurally over the remaining block count.
+  ## `k` decrements by 1 per block.
+  @total(true)
+  local fn inv_ntt_pass(
+    f: List(Int), zs: List(Int), len: Int, len_steps: Nat, k: Int, start: Int, remaining: Nat
+  ) -> List(Int) =
+    match remaining
+      Z() -> f
+      S(rest) ->
+        let z = zeta_at(zs, k)
+        let f2 = inv_ntt_butterflies(f, z, start, 0, len, len_steps)
+        inv_ntt_pass(f2, zs, len, len_steps, k - 1, start + 2 * len, rest)
 
-  ## The `len` inverse butterflies inside one block.
-  local fn inv_ntt_butterflies(f: List(Int), z: Int, start: Int, j: Int, len: Int) -> List(Int) =
-    pickup
-      j >= len -> f
-      else ->
+  ## The `len` inverse butterflies inside one block, recursing structurally.
+  @total(true)
+  local fn inv_ntt_butterflies(
+    f: List(Int), z: Int, start: Int, j: Int, len: Int, remaining: Nat
+  ) -> List(Int) =
+    match remaining
+      Z() -> f
+      S(rest) ->
         let i = start + j
         let a = nth(f, i, 0)
         let b = nth(f, i + len, 0)
         let s = add(a, b)
         let t = mul(z, sub(b, a))
         let f2 = set_at(f, i, s)
-        inv_ntt_butterflies(set_at(f2, i + len, t), z, start, j + 1, len)
+        inv_ntt_butterflies(set_at(f2, i + len, t), z, start, j + 1, len, rest)
 
   # -- Pointwise multiplication ----------------------------------------------
 
@@ -191,13 +215,14 @@ mod MlKem.Ntt
   ##
   ## Both operands must have 256 coefficients (128 pairs).
   fn pointwise(a: List(Int), b: List(Int)) -> List(Int) =
-    pointwise_pairs(a, b, 0)
+    pointwise_pairs(a, b, 0, of_int(128))
 
-  ## Worker for `pointwise/2`, one pair per step.
-  local fn pointwise_pairs(a: List(Int), b: List(Int), i: Int) -> List(Int) =
-    pickup
-      i >= 128 -> []
-      else ->
+  ## Structural worker for `pointwise/2`, one pair per step.
+  @total(true)
+  local fn pointwise_pairs(a: List(Int), b: List(Int), i: Int, remaining: Nat) -> List(Int) =
+    match remaining
+      Z() -> []
+      S(rest) ->
         let a0 = nth(a, 2 * i, 0)
         let a1 = nth(a, 2 * i + 1, 0)
         let b0 = nth(b, 2 * i, 0)
@@ -205,7 +230,7 @@ mod MlKem.Ntt
         let g = gamma(i)
         let c0 = add(mul(a0, b0), mul(mul(a1, b1), g))
         let c1 = add(mul(a0, b1), mul(a1, b0))
-        [c0, c1 | pointwise_pairs(a, b, i + 1)]
+        [c0, c1 | pointwise_pairs(a, b, i + 1, rest)]
 
   ## Full polynomial multiplication in `R_q`: NTT both operands,
   ## multiply with `MultiplyNTTs`, inverse-transform, then scale by
@@ -230,14 +255,17 @@ mod MlKem.Ntt
   fn poly_sub(a: List(Int), b: List(Int)) -> List(Int) =
     zip_with(a, b, fn(x) -> fn(y) -> sub(x, y))
 
-  ## The zero polynomial.
-  fn zero() -> List(Int) = zeros(256)
+  ## The zero polynomial (256 zero coefficients).
+  @reducible
+  fn zero() -> List(Int) = zeros_nat(nat256())
 
-  ## A list of `count` zeros.
-  fn zeros(count: Int) -> List(Int) = zeros_from(0, count)
+  ## A list of `count` zeros (clamping negative `count` to `[]`).
+  fn zeros(count: Int) -> List(Int) = zeros_nat(of_int(count))
 
-  ## Worker for `zeros/1`.
-  local fn zeros_from(i: Int, count: Int) -> List(Int) =
-    pickup
-      i >= count -> []
-      else       -> [0 | zeros_from(i + 1, count)]
+  ## Total structural builder for a list of `count` zeros.
+  @reducible
+  @total(true)
+  fn zeros_nat(count: Nat) -> List(Int) =
+    match count
+      Z() -> []
+      S(rest) -> [0 | zeros_nat(rest)]

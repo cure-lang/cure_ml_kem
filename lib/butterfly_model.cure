@@ -1,0 +1,534 @@
+mod MlKem.ButterflyModel
+  ## Algebraic model and universal congruence laws for the ML-KEM NTT butterfly.
+  ##
+  ## Primitive Cure integer operators (`+`, `-`, `*`, `%`) fold on closed
+  ## literals but remain opaque on open variables in the dependent kernel.
+  ## This module models the exact FIPS 203 forward and inverse butterflies
+  ## over `Std.Proof.IntOrder`'s total inductive `Int` operations so that
+  ## universal algebraic identities and modular-congruence theorems can be
+  ## proved for all integer inputs and checked by the kernel.
+
+  use Std.Nat
+  use Std.Int
+  use Std.Equivalent
+  use Std.Proof.IntOrder
+  use MlKem.NttStages
+
+  # -- Integer subtraction and butterfly definitions ---------------------------
+
+  ## Integer subtraction `a - b = a + (-b)` in the inductive integer model.
+  @reducible
+  fn sub_int(a: Int, b: Int) -> Int = add_int(a, negate(b))
+
+  ## Forward Cooley-Tukey butterfly upper output: `a + z * b`.
+  @reducible
+  fn fwd_hi(a: Int, b: Int, z: Int) -> Int = add_int(a, multiply_int(z, b))
+
+  ## Forward Cooley-Tukey butterfly lower output: `a - z * b`.
+  @reducible
+  fn fwd_lo(a: Int, b: Int, z: Int) -> Int = sub_int(a, multiply_int(z, b))
+
+  ## Inverse Gentleman-Sande butterfly upper output: `u + v`.
+  @reducible
+  fn inv_hi(u: Int, v: Int) -> Int = add_int(u, v)
+
+  ## Inverse Gentleman-Sande butterfly lower output: `z_inv * (v - u)`.
+  @reducible
+  fn inv_lo(u: Int, v: Int, z_inv: Int) -> Int = multiply_int(z_inv, sub_int(v, u))
+
+  ## Doubling an integer: the per-stage scaling factor of an unnormalised
+  ## forward-then-inverse butterfly pair.
+  @reducible
+  fn scale_by_two(x: Int) -> Int = add_int(x, x)
+
+  ## Cumulative butterfly-pair scaling across a `Level` schedule.
+  ##
+  ## Each non-terminal butterfly stage doubles the value, so walking any
+  ## seven-stage schedule (`forward()` or `backward()`) scales by `2^7 = 128`.
+  @reducible
+  fn scale_stages(l: Level, x: Int) -> Int = match l
+    Done -> x
+    L2(rest) -> scale_by_two(scale_stages(rest, x))
+    L4(rest) -> scale_by_two(scale_stages(rest, x))
+    L8(rest) -> scale_by_two(scale_stages(rest, x))
+    L16(rest) -> scale_by_two(scale_stages(rest, x))
+    L32(rest) -> scale_by_two(scale_stages(rest, x))
+    L64(rest) -> scale_by_two(scale_stages(rest, x))
+    L128(rest) -> scale_by_two(scale_stages(rest, x))
+
+  # -- Basic ring lemmas extending Std.Proof.IntOrder --------------------------
+
+  ## Congruence for `negate`.
+  fn negate_cong(a: Int, b: Int, p: Equivalent(Int, a, b)) -> Equivalent(Int, negate(a), negate(b)) =
+    match p
+      reflexive() -> reflexive(negate(a))
+
+  ## Congruence in the right operand of `multiply_int`.
+  fn multiply_int_cong_right(
+    c: Int, a: Int, b: Int, p: Equivalent(Int, a, b)
+  ) -> Equivalent(Int, multiply_int(c, a), multiply_int(c, b)) =
+    match p
+      reflexive() -> reflexive(multiply_int(c, a))
+
+  ## Congruence for `sub_int`.
+  fn sub_int_cong(
+    a1: Int, a2: Int, b1: Int, b2: Int,
+    pa: Equivalent(Int, a1, a2),
+    pb: Equivalent(Int, b1, b2)
+  ) -> Equivalent(Int, sub_int(a1, b1), sub_int(a2, b2)) =
+    trans(
+      add_int_cong_left(a1, a2, negate(b1), pa),
+      add_int_cong_right(a2, negate(b1), negate(b2), negate_cong(b1, b2, pb)))
+
+  ## `0 * x == 0`.
+  fn multiply_int_zero_left(x: Int) -> Equivalent(Int, multiply_int(int_zero(), x), int_zero()) =
+    reflexive(int_zero())
+
+  ## `c * 0 == 0`.
+  fn multiply_int_zero_right(c: Int) -> Equivalent(Int, multiply_int(c, int_zero()), int_zero()) =
+    match c
+      FromNat(n) -> scale_nat_int_value_zero(n)
+      NegativeSuccessor(n) -> negate_cong(
+        scale_nat_int(S(n), int_zero()), int_zero(),
+        scale_nat_int_value_zero(S(n)))
+
+  ## `1 * x == x`.
+  fn multiply_int_one_left(x: Int) -> Equivalent(Int, multiply_int(FromNat(S(Z())), x), x) =
+    trans(
+      multiply_int_from_nat(S(Z()), x),
+      trans(
+        scale_nat_int_successor(Z(), x),
+        trans(
+          add_int_cong_right(x, scale_nat_int(Z(), x), int_zero(), scale_nat_int_zero(x)),
+          add_int_zero_right(x))))
+
+  ## `(-1) * x == -x`.
+  fn multiply_int_neg_one_left(x: Int) -> Equivalent(Int, multiply_int(NegativeSuccessor(Z()), x), negate(x)) =
+    trans(
+      multiply_int_negative_successor(Z(), x),
+      negate_cong(
+        scale_nat_int(S(Z()), x),
+        x,
+        trans(
+          scale_nat_int_successor(Z(), x),
+          trans(
+            add_int_cong_right(x, scale_nat_int(Z(), x), int_zero(), scale_nat_int_zero(x)),
+            add_int_zero_right(x)))))
+
+  ## `2 * x == x + x`.
+  fn multiply_int_two_left(x: Int) -> Equivalent(Int, multiply_int(FromNat(S(S(Z()))), x), add_int(x, x)) =
+    trans(
+      multiply_int_from_nat(S(S(Z())), x),
+      trans(
+        scale_nat_int_successor(S(Z()), x),
+        add_int_cong_right(
+          x,
+          scale_nat_int(S(Z()), x),
+          x,
+          trans(
+            scale_nat_int_successor(Z(), x),
+            trans(
+              add_int_cong_right(x, scale_nat_int(Z(), x), int_zero(), scale_nat_int_zero(x)),
+              add_int_zero_right(x))))))
+
+  ## Left distributivity: `c * (a + b) == c * a + c * b`.
+  fn multiply_int_distributes_over_add(
+    c: Int, a: Int, b: Int
+  ) -> Equivalent(Int, multiply_int(c, add_int(a, b)), add_int(multiply_int(c, a), multiply_int(c, b))) =
+    match c
+      FromNat(n) -> scale_nat_int_distributes_over_add(n, a, b)
+      NegativeSuccessor(n) -> trans(
+        negate_cong(
+          scale_nat_int(S(n), add_int(a, b)),
+          add_int(scale_nat_int(S(n), a), scale_nat_int(S(n), b)),
+          scale_nat_int_distributes_over_add(S(n), a, b)),
+        negate_distributes_over_add(scale_nat_int(S(n), a), scale_nat_int(S(n), b)))
+
+  ## `c * (-x) == -(c * x)`.
+  fn multiply_int_negate_right(
+    c: Int, x: Int
+  ) -> Equivalent(Int, multiply_int(c, negate(x)), negate(multiply_int(c, x))) =
+    add_int_right_inverse_is_unique(
+      multiply_int(c, x),
+      multiply_int(c, negate(x)),
+      trans(
+        sym(multiply_int_distributes_over_add(c, x, negate(x))),
+        trans(
+          multiply_int_cong_right(c, add_int(x, negate(x)), int_zero(), add_int_right_inverse(x)),
+          multiply_int_zero_right(c))))
+
+  ## `(-c) * x == -(c * x)`.
+  fn multiply_int_negate_left(
+    c: Int, x: Int
+  ) -> Equivalent(Int, multiply_int(negate(c), x), negate(multiply_int(c, x))) =
+    add_int_right_inverse_is_unique(
+      multiply_int(c, x),
+      multiply_int(negate(c), x),
+      trans(
+        sym(multiply_int_distributes_over_coefficient_add(c, negate(c), x)),
+        trans(
+          multiply_int_cong_coefficient(add_int(c, negate(c)), int_zero(), x, add_int_right_inverse(c)),
+          multiply_int_zero_left(x))))
+
+  ## Associativity of integer multiplication: `(a * b) * c == a * (b * c)`.
+  fn multiply_int_associative(
+    a: Int, b: Int, c: Int
+  ) -> Equivalent(Int, multiply_int(multiply_int(a, b), c), multiply_int(a, multiply_int(b, c))) =
+    match a
+      FromNat(n) -> multiply_int_scale_nat_coefficient(n, b, c)
+      NegativeSuccessor(n) -> trans(
+        multiply_int_negate_left(scale_nat_int(S(n), b), c),
+        negate_cong(
+          multiply_int(scale_nat_int(S(n), b), c),
+          scale_nat_int(S(n), multiply_int(b, c)),
+          multiply_int_scale_nat_coefficient(S(n), b, c)))
+
+  ## `c * (a - b) == c * a - c * b`.
+  fn multiply_int_distributes_over_sub(
+    c: Int, a: Int, b: Int
+  ) -> Equivalent(Int, multiply_int(c, sub_int(a, b)), sub_int(multiply_int(c, a), multiply_int(c, b))) =
+    trans(
+      multiply_int_distributes_over_add(c, a, negate(b)),
+      add_int_cong_right(
+        multiply_int(c, a),
+        multiply_int(c, negate(b)),
+        negate(multiply_int(c, b)),
+        multiply_int_negate_right(c, b)))
+
+  ## `(a - b) * v == a * v - b * v`.
+  fn multiply_int_distributes_over_coefficient_sub(
+    a: Int, b: Int, v: Int
+  ) -> Equivalent(Int, multiply_int(sub_int(a, b), v), sub_int(multiply_int(a, v), multiply_int(b, v))) =
+    trans(
+      multiply_int_distributes_over_coefficient_add(a, negate(b), v),
+      add_int_cong_right(
+        multiply_int(a, v),
+        multiply_int(negate(b), v),
+        negate(multiply_int(b, v)),
+        multiply_int_negate_left(b, v)))
+
+  ## `x - x == 0`.
+  fn sub_int_self(x: Int) -> Equivalent(Int, sub_int(x, x), int_zero()) =
+    add_int_right_inverse(x)
+
+  ## `-(x - y) == y - x`.
+  fn negate_sub_int(x: Int, y: Int) -> Equivalent(Int, negate(sub_int(x, y)), sub_int(y, x)) =
+    trans(
+      negate_distributes_over_add(x, negate(y)),
+      trans(
+        add_int_cong_right(negate(x), negate(negate(y)), y, negate_involutive(y)),
+        add_int_commutative(negate(x), y)))
+
+  ## `(x - y) + (y - w) == x - w`.
+  fn sub_int_trans_add(x: Int, y: Int, w: Int) -> Equivalent(Int, add_int(sub_int(x, y), sub_int(y, w)), sub_int(x, w)) =
+    trans(
+      sym(add_int_associative(x, negate(y), add_int(y, negate(w)))),
+      add_int_cong_right(
+        x,
+        add_int(negate(y), add_int(y, negate(w))),
+        negate(w),
+        trans(
+          add_int_associative(negate(y), y, negate(w)),
+          trans(
+            add_int_cong_left(add_int(negate(y), y), int_zero(), negate(w), add_int_left_inverse(y)),
+            add_int_zero_left(negate(w))))))
+
+  ## `(a1 + a2) - (b1 + b2) == (a1 - b1) + (a2 - b2)`.
+  fn sub_int_add_pair(
+    a1: Int, a2: Int, b1: Int, b2: Int
+  ) -> Equivalent(Int, sub_int(add_int(a1, a2), add_int(b1, b2)), add_int(sub_int(a1, b1), sub_int(a2, b2))) =
+    trans(
+      add_int_cong_right(
+        add_int(a1, a2),
+        negate(add_int(b1, b2)),
+        add_int(negate(b1), negate(b2)),
+        negate_distributes_over_add(b1, b2)),
+      add_int_rearrange_four(a1, a2, negate(b1), negate(b2)))
+
+  # -- Exact butterfly round-trip identities (universal over Int) --------------
+
+  ## Upper inverse butterfly recovers `2 * a` exactly:
+  ## `(a + z * b) + (a - z * b) == a + a`.
+  fn butterfly_roundtrip_hi(
+    a: Int, b: Int, z: Int
+  ) -> Equivalent(Int, inv_hi(fwd_hi(a, b, z), fwd_lo(a, b, z)), scale_by_two(a)) =
+    let zb = multiply_int(z, b)
+    trans(
+      add_int_rearrange_four(a, zb, a, negate(zb)),
+      trans(
+        add_int_cong_right(
+          add_int(a, a),
+          add_int(zb, negate(zb)),
+          int_zero(),
+          add_int_right_inverse(zb)),
+        add_int_zero_right(add_int(a, a))))
+
+  ## Difference of forward butterfly outputs:
+  ## `(a - z * b) - (a + z * b) == -(z * (b + b))`.
+  fn butterfly_diff_eq(
+    a: Int, b: Int, z: Int
+  ) -> Equivalent(Int, sub_int(fwd_lo(a, b, z), fwd_hi(a, b, z)), negate(multiply_int(z, scale_by_two(b)))) =
+    let zb = multiply_int(z, b)
+    trans(
+      add_int_cong_right(
+        add_int(a, negate(zb)),
+        negate(add_int(a, zb)),
+        add_int(negate(a), negate(zb)),
+        negate_distributes_over_add(a, zb)),
+      trans(
+        add_int_rearrange_four(a, negate(zb), negate(a), negate(zb)),
+        trans(
+          add_int_cong_left(
+            add_int(a, negate(a)),
+            int_zero(),
+            add_int(negate(zb), negate(zb)),
+            add_int_right_inverse(a)),
+          trans(
+            add_int_zero_left(add_int(negate(zb), negate(zb))),
+            trans(
+              sym(negate_distributes_over_add(zb, zb)),
+              negate_cong(
+                add_int(zb, zb),
+                multiply_int(z, add_int(b, b)),
+                sym(multiply_int_distributes_over_add(z, b, b))))))))
+
+  ## Lower inverse butterfly equals `(-(z_inv * z)) * (2 * b)` exactly for all
+  ## integers `a, b, z, z_inv`.
+  fn butterfly_roundtrip_lo(
+    a: Int, b: Int, z: Int, z_inv: Int
+  ) -> Equivalent(Int,
+    inv_lo(fwd_hi(a, b, z), fwd_lo(a, b, z), z_inv),
+    multiply_int(negate(multiply_int(z_inv, z)), scale_by_two(b))) =
+    let two_b = scale_by_two(b)
+    trans(
+      multiply_int_cong_right(
+        z_inv,
+        sub_int(fwd_lo(a, b, z), fwd_hi(a, b, z)),
+        negate(multiply_int(z, two_b)),
+        butterfly_diff_eq(a, b, z)),
+      trans(
+        multiply_int_negate_right(z_inv, multiply_int(z, two_b)),
+        trans(
+          negate_cong(
+            multiply_int(z_inv, multiply_int(z, two_b)),
+            multiply_int(multiply_int(z_inv, z), two_b),
+            sym(multiply_int_associative(z_inv, z, two_b))),
+          sym(multiply_int_negate_left(multiply_int(z_inv, z), two_b)))))
+
+  ## Doubling a `2^k`-scaled value yields a `2^(k+1)`-scaled value.
+  fn scale_by_two_mul(c: Int, x: Int) -> Equivalent(Int, scale_by_two(multiply_int(c, x)), multiply_int(add_int(c, c), x)) =
+    sym(multiply_int_distributes_over_coefficient_add(c, c, x))
+
+  ## Seven doublings equal multiplication by `128 = 2^7`.
+  fn seven_doublings_eq_128(
+    x: Int
+  ) -> Equivalent(Int,
+    scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(x))))))),
+    multiply_int(128, x)) =
+    let step1 = sym(multiply_int_two_left(x))
+    let step2 = trans(
+      add_int_cong_left(scale_by_two(x), multiply_int(2, x), scale_by_two(x), step1),
+      trans(
+        add_int_cong_right(multiply_int(2, x), scale_by_two(x), multiply_int(2, x), step1),
+        scale_by_two_mul(2, x)))
+    let step3 = trans(
+      add_int_cong_left(scale_by_two(scale_by_two(x)), multiply_int(4, x), scale_by_two(scale_by_two(x)), step2),
+      trans(
+        add_int_cong_right(multiply_int(4, x), scale_by_two(scale_by_two(x)), multiply_int(4, x), step2),
+        scale_by_two_mul(4, x)))
+    let step4 = trans(
+      add_int_cong_left(
+        scale_by_two(scale_by_two(scale_by_two(x))), multiply_int(8, x),
+        scale_by_two(scale_by_two(scale_by_two(x))), step3),
+      trans(
+        add_int_cong_right(
+          multiply_int(8, x), scale_by_two(scale_by_two(scale_by_two(x))),
+          multiply_int(8, x), step3),
+        scale_by_two_mul(8, x)))
+    let step5 = trans(
+      add_int_cong_left(
+        scale_by_two(scale_by_two(scale_by_two(scale_by_two(x)))), multiply_int(16, x),
+        scale_by_two(scale_by_two(scale_by_two(scale_by_two(x)))), step4),
+      trans(
+        add_int_cong_right(
+          multiply_int(16, x), scale_by_two(scale_by_two(scale_by_two(scale_by_two(x)))),
+          multiply_int(16, x), step4),
+        scale_by_two_mul(16, x)))
+    let step6 = trans(
+      add_int_cong_left(
+        scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(x))))), multiply_int(32, x),
+        scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(x))))), step5),
+      trans(
+        add_int_cong_right(
+          multiply_int(32, x), scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(x))))),
+          multiply_int(32, x), step5),
+        scale_by_two_mul(32, x)))
+    trans(
+      add_int_cong_left(
+        scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(x)))))), multiply_int(64, x),
+        scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(x)))))), step6),
+      trans(
+        add_int_cong_right(
+          multiply_int(64, x), scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(scale_by_two(x)))))),
+          multiply_int(64, x), step6),
+        scale_by_two_mul(64, x)))
+
+  # -- Universal modular congruence CongMod(q, x, y) ---------------------------
+
+  ## Evidence that `x ≡ y (mod q)`: there exists an integer `k` such that
+  ## `x - y == q * k`.
+  type CongMod indices (q: Int, x: Int, y: Int)
+    CongWitness : (k: Int) -> Equivalent(Int, sub_int(x, y), multiply_int(q, k)) -> CongMod(q, x, y)
+
+  ## Propositional equality implies congruence mod any `q`.
+  fn cong_from_eq(q: Int, x: Int, y: Int, eq: Equivalent(Int, x, y)) -> CongMod(q, x, y) =
+    match eq
+      reflexive() -> CongWitness(int_zero(), trans(sub_int_self(x), sym(multiply_int_zero_right(q))))
+
+  ## Reflexivity of congruence mod `q`.
+  fn cong_refl(q: Int, x: Int) -> CongMod(q, x, x) =
+    cong_from_eq(q, x, x, reflexive(x))
+
+  ## Symmetry of congruence mod `q`.
+  fn cong_sym(q: Int, x: Int, y: Int, h: CongMod(q, x, y)) -> CongMod(q, y, x) =
+    match h
+      CongWitness(k, eq) -> CongWitness(
+        negate(k),
+        trans(
+          sym(negate_sub_int(x, y)),
+          trans(
+            negate_cong(sub_int(x, y), multiply_int(q, k), eq),
+            sym(multiply_int_negate_right(q, k)))))
+
+  ## Transitivity of congruence mod `q`.
+  fn cong_trans(
+    q: Int, x: Int, y: Int, w: Int,
+    h1: CongMod(q, x, y),
+    h2: CongMod(q, y, w)
+  ) -> CongMod(q, x, w) =
+    match h1
+      CongWitness(k1, eq1) -> match h2
+        CongWitness(k2, eq2) -> CongWitness(
+          add_int(k1, k2),
+          trans(
+            sym(sub_int_trans_add(x, y, w)),
+            trans(
+              add_int_cong_left(sub_int(x, y), multiply_int(q, k1), sub_int(y, w), eq1),
+              trans(
+                add_int_cong_right(multiply_int(q, k1), sub_int(y, w), multiply_int(q, k2), eq2),
+                sym(multiply_int_distributes_over_add(q, k1, k2))))))
+
+  ## Congruence respects addition.
+  fn cong_add(
+    q: Int, a1: Int, b1: Int, a2: Int, b2: Int,
+    h1: CongMod(q, a1, b1),
+    h2: CongMod(q, a2, b2)
+  ) -> CongMod(q, add_int(a1, a2), add_int(b1, b2)) =
+    match h1
+      CongWitness(k1, eq1) -> match h2
+        CongWitness(k2, eq2) -> CongWitness(
+          add_int(k1, k2),
+          trans(
+            sub_int_add_pair(a1, a2, b1, b2),
+            trans(
+              add_int_cong_left(sub_int(a1, b1), multiply_int(q, k1), sub_int(a2, b2), eq1),
+              trans(
+                add_int_cong_right(multiply_int(q, k1), sub_int(a2, b2), multiply_int(q, k2), eq2),
+                sym(multiply_int_distributes_over_add(q, k1, k2))))))
+
+  ## Congruence respects negation.
+  fn cong_neg(q: Int, x: Int, y: Int, h: CongMod(q, x, y)) -> CongMod(q, negate(x), negate(y)) =
+    match h
+      CongWitness(k, eq) -> CongWitness(
+        negate(k),
+        trans(
+          sym(negate_distributes_over_add(x, negate(y))),
+          trans(
+            negate_cong(sub_int(x, y), multiply_int(q, k), eq),
+            sym(multiply_int_negate_right(q, k)))))
+
+  ## Congruence respects subtraction.
+  fn cong_sub(
+    q: Int, a1: Int, b1: Int, a2: Int, b2: Int,
+    h1: CongMod(q, a1, b1),
+    h2: CongMod(q, a2, b2)
+  ) -> CongMod(q, sub_int(a1, a2), sub_int(b1, b2)) =
+    cong_add(q, a1, b1, negate(a2), negate(b2), h1, cong_neg(q, a2, b2, h2))
+
+  ## Congruence respects right multiplication by any integer `v`.
+  fn cong_mul_right(
+    q: Int, a: Int, b: Int, v: Int, h: CongMod(q, a, b)
+  ) -> CongMod(q, multiply_int(a, v), multiply_int(b, v)) =
+    match h
+      CongWitness(k, eq) -> CongWitness(
+        multiply_int(k, v),
+        trans(
+          sym(multiply_int_distributes_over_coefficient_sub(a, b, v)),
+          trans(
+            multiply_int_cong_coefficient(sub_int(a, b), multiply_int(q, k), v, eq),
+            multiply_int_associative(q, k, v))))
+
+  # -- Universal butterfly inverse and normalisation theorems ------------------
+
+  ## Upper butterfly output recovers `2 * a` modulo any `q`.
+  fn butterfly_inverse_hi_mod(
+    q: Int, a: Int, b: Int, z: Int
+  ) -> CongMod(q, inv_hi(fwd_hi(a, b, z), fwd_lo(a, b, z)), scale_by_two(a)) =
+    cong_from_eq(q, inv_hi(fwd_hi(a, b, z), fwd_lo(a, b, z)), scale_by_two(a), butterfly_roundtrip_hi(a, b, z))
+
+  ## Lower butterfly output recovers `2 * b` modulo `q` whenever the forward
+  ## and inverse roots satisfy `z_inv * z ≡ -1 (mod q)`.
+  fn butterfly_inverse_lo_mod(
+    q: Int, a: Int, b: Int, z: Int, z_inv: Int,
+    root_pair: CongMod(q, multiply_int(z_inv, z), -1)
+  ) -> CongMod(q, inv_lo(fwd_hi(a, b, z), fwd_lo(a, b, z), z_inv), scale_by_two(b)) =
+    let two_b = scale_by_two(b)
+    let neg_pair = cong_neg(q, multiply_int(z_inv, z), -1, root_pair)
+    let scaled = cong_mul_right(q, negate(multiply_int(z_inv, z)), 1, two_b, neg_pair)
+    let step1 = cong_from_eq(
+      q,
+      inv_lo(fwd_hi(a, b, z), fwd_lo(a, b, z), z_inv),
+      multiply_int(negate(multiply_int(z_inv, z)), two_b),
+      butterfly_roundtrip_lo(a, b, z, z_inv))
+    let step3 = cong_from_eq(q, multiply_int(1, two_b), two_b, multiply_int_one_left(two_b))
+    cong_trans(
+      q,
+      inv_lo(fwd_hi(a, b, z), fwd_lo(a, b, z), z_inv),
+      multiply_int(negate(multiply_int(z_inv, z)), two_b),
+      two_b,
+      step1,
+      cong_trans(
+        q,
+        multiply_int(negate(multiply_int(z_inv, z)), two_b),
+        multiply_int(1, two_b),
+        two_b,
+        scaled,
+        step3))
+
+  ## Multiplying a `scale_factor`-scaled value by a modular inverse
+  ## `inv_factor` (where `inv_factor * scale_factor ≡ 1 (mod q)`) recovers `x`
+  ## modulo `q`.
+  fn normalise_factor_mod(
+    q: Int, scale_factor: Int, inv_factor: Int, x: Int,
+    inv_ok: CongMod(q, multiply_int(inv_factor, scale_factor), 1)
+  ) -> CongMod(q, multiply_int(inv_factor, multiply_int(scale_factor, x)), x) =
+    let assoc = cong_from_eq(
+      q,
+      multiply_int(inv_factor, multiply_int(scale_factor, x)),
+      multiply_int(multiply_int(inv_factor, scale_factor), x),
+      sym(multiply_int_associative(inv_factor, scale_factor, x)))
+    let cancel = cong_mul_right(q, multiply_int(inv_factor, scale_factor), 1, x, inv_ok)
+    let unit = cong_from_eq(q, multiply_int(1, x), x, multiply_int_one_left(x))
+    cong_trans(
+      q,
+      multiply_int(inv_factor, multiply_int(scale_factor, x)),
+      multiply_int(multiply_int(inv_factor, scale_factor), x),
+      x,
+      assoc,
+      cong_trans(
+        q,
+        multiply_int(multiply_int(inv_factor, scale_factor), x),
+        multiply_int(1, x),
+        x,
+        cancel,
+        unit))

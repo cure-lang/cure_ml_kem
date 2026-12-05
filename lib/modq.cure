@@ -25,13 +25,18 @@ mod MlKem.ModQ
   ## mul(1000, 1000)  # => 406
   ## ```
 
+  use Std.Nat
+
   ## The ML-KEM prime modulus.
+  @reducible
   fn q() -> Int = 3329
 
   ## `q` as a plain constant for callers that want the literal.
+  @reducible
   fn modulus() -> Int = 3329
 
   ## Half of `q`, rounded down: `1664`. Used by `compress` and `decompress`.
+  @reducible
   fn half_q() -> Int = 1664
 
   ## Euclidean reduction into `[0, q)`.
@@ -41,6 +46,7 @@ mod MlKem.ModQ
   ## `rem`. Inputs whose magnitude exceeds `q` are handled by the same
   ## single correction step, since `rem` already returns a value in
   ## `(-q, q)`.
+  @reducible
   fn mod_q(a: Int) -> Int =
     let r = a % 3329
     pickup
@@ -48,32 +54,55 @@ mod MlKem.ModQ
       else  -> r
 
   ## Addition in `Z_q`.
+  @reducible
   fn add(a: Int, b: Int) -> Int = mod_q(a + b)
 
   ## Subtraction in `Z_q`.
+  @reducible
   fn sub(a: Int, b: Int) -> Int = mod_q(a - b)
 
   ## Multiplication in `Z_q`.
+  @reducible
   fn mul(a: Int, b: Int) -> Int = mod_q(a * b)
 
   ## Additive inverse in `Z_q`.
+  @reducible
   fn neg(a: Int) -> Int = mod_q(0 - a)
 
   ## Modular exponentiation `base^exp mod q` by square-and-multiply.
   ##
-  ## `exp` must be non-negative; the accumulator doubles as the result so
-  ## the recursion is structurally decreasing on `exp`.
-  fn pow(base: Int, exp: Int) -> Int = pow_acc(mod_q(base), exp, 1)
-
-  ## Worker for `pow/2`.
-  local fn pow_acc(base: Int, exp: Int, acc: Int) -> Int =
+  ## `exp` must be non-negative. For `b != 0 (mod 3329)`, Fermat's little
+  ## theorem (`b^3328 ≡ 1 mod 3329`) reduces `exp` to `exp % 3328 < 2^12`, so
+  ## 16 bits of structural `Nat` fuel suffice for every `exp >= 0` and the
+  ## worker is certified `@total(true)`.
+  @total(true)
+  fn pow(base: Int, exp: Int) -> Int =
+    let b = mod_q(base)
     pickup
-      exp == 0 -> acc
-      else ->
-        let next_acc = pickup
-          odd?(exp) -> mul(acc, base)
-          else      -> acc
-        pow_acc(mul(base, base), exp / 2, next_acc)
+      exp <= 0 -> 1
+      b == 0   -> 0
+      else     -> pow_bits(b, exp % 3328, 1, pow_fuel16())
+
+  ## 16-step structural `Nat` fuel for `pow_bits/4`.
+  local fn pow_fuel16() -> Nat =
+    let n2 = plus(S(Z()), S(Z()))
+    let n4 = plus(n2, n2)
+    let n8 = plus(n4, n4)
+    plus(n8, n8)
+
+  ## Structural square-and-multiply worker for `pow/2`.
+  @total(true)
+  local fn pow_bits(base: Int, exp: Int, acc: Int, fuel: Nat) -> Int =
+    match fuel
+      Z() -> acc
+      S(rest) ->
+        pickup
+          exp <= 0 -> acc
+          else ->
+            let next_acc = pickup
+              odd?(exp) -> mul(acc, base)
+              else      -> acc
+            pow_bits(mul(base, base), exp / 2, next_acc, rest)
 
   ## `true` when `n` is odd.
   fn odd?(n: Int) -> Bool = n % 2 != 0

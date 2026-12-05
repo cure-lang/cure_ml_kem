@@ -19,8 +19,10 @@ This is not a formal proof of ML-KEM correctness or cryptographic security.
 | Byte/bit primitives | `MlKem.Bits` | byte packing, 16-bit words, 12-bit coefficient pairs |
 | Modular arithmetic | `MlKem.ModQ` | `Z_3329` arithmetic, `Compress_d` / `Decompress_d` |
 | Transforms | `MlKem.Ntt` | forward/inverse NTT, `MultiplyNTTs` |
-| Stage model | `MlKem.NttStages` | recursive forward/inverse butterfly schedules |
-| Stage proofs | `MlKem.NttProof` | kernel-checked schedule depths and root-index relation |
+| Stage model | `MlKem.NttStages` | recursive forward/inverse butterfly schedules and bounds predicates |
+| Stage proofs | `MlKem.NttProof` | kernel-checked schedule depths, bounds, and length theorems |
+| Butterfly model | `MlKem.ButterflyModel` | inductive `Int` butterfly algebra and universal `CongMod` laws |
+| Butterfly proofs | `MlKem.ButterflyProof` | kernel-checked butterfly round-trip, 128-scaling, and `Z_3329` proofs |
 | Polynomials | `MlKem.Poly` | vectors, `ByteEncode_d` / `ByteDecode_d` |
 | Sampling | `MlKem.Sample` | `H`, `G`, `J`, `PRF`, `XOF`, `SampleNTT`, `SamplePolyCBD` |
 | PKE core | `MlKem.Kpke` | K-PKE keygen / encrypt / decrypt (Algorithms 13–15) |
@@ -63,7 +65,9 @@ let enc = encapsulate_from(keys.1, m, p)
     lib/modq.cure             Z_3329 arithmetic and compression
     lib/ntt.cure              number-theoretic transform
     lib/ntt_stages.cure       recursive stage model used by the transform
-    lib/ntt_proof.cure        checked stage-schedule theorems
+    lib/ntt_proof.cure        checked stage-schedule, bounds, and length theorems
+    lib/butterfly_model.cure  inductive Int butterfly algebra and CongMod(q, x, y)
+    lib/butterfly_proof.cure  checked butterfly round-trip and Z_3329 theorems
     lib/poly.cure             polynomials, vectors, byte encoding
     lib/sample.cure           hashes, XOF, rejection and CBD sampling
     lib/kpke.cure             K-PKE (IND-CPA core)
@@ -115,7 +119,7 @@ returns a `Binary` rather than a `Result`, and why
 
 ## Test coverage
 
-152 tests, all passing:
+157 tests, all passing:
 
 - arithmetic, compression, and encoding round-trips
 - the NTT against schoolbook multiplication
@@ -123,20 +127,26 @@ returns a `Binary` rather than a `Result`, and why
 - K-PKE round-trips for all three parameter sets
 - ML-KEM round-trips, determinism, and implicit rejection
 - **full FIPS 203 conformance against the official ACVP vectors**
-- forward/inverse stage schedules and modular-arithmetic namespace precedence
+- forward/inverse stage schedules, butterfly model checks, and modular-arithmetic namespace precedence
 
 ## Formal proof scope
 
-The six theorems in `MlKem.NttProof` establish both seven-stage schedule
-depths, the forward/inverse root-index relationship, and stage-count defining
-equations. The concrete schedules are reducible across module boundaries,
-and both NTT drivers recurse on constructor-bound tails.
+`MlKem.NttProof` (12 theorems) and `MlKem.ButterflyProof` (11 theorems), backed
+by `MlKem.ButterflyModel`, establish:
 
-These are not proofs of butterfly correctness, transform round-trips, or
-ML-KEM correctness. Integer-counter workers still need totality arguments,
-and the modular arithmetic and list-bound invariants remain to be proved.
-Package `.cureproof` export is also a separate unresolved toolchain issue.
-See [ASSESSMENT.md](ASSESSMENT.md) for the audit and remaining obligations.
+- seven-stage forward/inverse schedule depths, 256-coefficient stage coverage,
+  root-table `[1, 127]` bounds, and `zeros_nat` length preservation;
+- `@total(true)` structural termination of every recursive worker in `MlKem.Ntt`
+  and `MlKem.ModQ.pow`;
+- universal single-butterfly inverse identities over inductive `Int` and modulo
+  any `q` (`CongMod`), seven-stage `128`-scaling, and concrete `MlKem.ModQ`
+  identities (`128 * 3303 == 1 mod 3329` and `L128`/`L64` root pairs);
+- offline kernel-replayable `.cureproof` export and verification via
+  `cure verify --strict`.
+
+These are not yet proofs of full 256-point `inv_ntt_normalised(ntt(f)) = f`,
+polynomial multiplication, or K-PKE / ML-KEM correctness. See
+[ASSESSMENT.md](ASSESSMENT.md) for the audit and remaining obligations.
 
 ## References
 

@@ -50,6 +50,7 @@ mod MlKem.NttStages
   fn backward() -> Level = L2(L4(L8(L16(L32(L64(L128(Done)))))))
 
   ## Terminal-state predicate.
+  @reducible
   fn done?(l: Level) -> Bool = match l
     Done -> true
     _ -> false
@@ -59,6 +60,7 @@ mod MlKem.NttStages
   ## 128 at `L128`, 64 at `L64`, ..., 2 at `L2`. This is a total case
   ## analysis, not a recursive function. `Done` has a sentinel length that
   ## the transform never uses.
+  @reducible
   fn len(l: Level) -> Int = match l
     Done -> 2
     L2(_) -> 2
@@ -68,6 +70,131 @@ mod MlKem.NttStages
     L32(_) -> 32
     L64(_) -> 64
     L128(_) -> 128
+
+  ## The number of butterfly blocks at this level: `256 / (2 * len(l))`.
+  ##
+  ## 1 at `L128`, 2 at `L64`, ..., 64 at `L2`. `Done` carries sentinel `0`.
+  @reducible
+  fn blocks(l: Level) -> Int = match l
+    Done -> 0
+    L2(_) -> 64
+    L4(_) -> 32
+    L8(_) -> 16
+    L16(_) -> 8
+    L32(_) -> 4
+    L64(_) -> 2
+    L128(_) -> 1
+
+  ## Pure structural `Nat` powers of two for total NTT workers.
+  fn nat1() -> Nat = S(Z())
+
+  fn nat2() -> Nat =
+    let n1 = nat1()
+    plus(n1, n1)
+
+  fn nat4() -> Nat =
+    let n2 = nat2()
+    plus(n2, n2)
+
+  fn nat8() -> Nat =
+    let n4 = nat4()
+    plus(n4, n4)
+
+  fn nat16() -> Nat =
+    let n8 = nat8()
+    plus(n8, n8)
+
+  fn nat32() -> Nat =
+    let n16 = nat16()
+    plus(n16, n16)
+
+  fn nat64() -> Nat =
+    let n32 = nat32()
+    plus(n32, n32)
+
+  fn nat128() -> Nat =
+    let n64 = nat64()
+    plus(n64, n64)
+
+  fn nat256() -> Nat =
+    let n128 = nat128()
+    plus(n128, n128)
+
+  ## Butterfly block length as a structural `Nat` fuel for `ntt_butterflies`.
+  fn len_nat(l: Level) -> Nat = match l
+    Done -> Z()
+    L2(_) -> nat2()
+    L4(_) -> nat4()
+    L8(_) -> nat8()
+    L16(_) -> nat16()
+    L32(_) -> nat32()
+    L64(_) -> nat64()
+    L128(_) -> nat128()
+
+  ## Block count as a structural `Nat` fuel for `ntt_pass`.
+  fn blocks_nat(l: Level) -> Nat = match l
+    Done -> Z()
+    L2(_) -> nat64()
+    L4(_) -> nat32()
+    L8(_) -> nat16()
+    L16(_) -> nat8()
+    L32(_) -> nat4()
+    L64(_) -> nat2()
+    L128(_) -> nat1()
+
+  ## Total structural length of a list as `Nat`.
+  @reducible
+  fn list_nat_len({a: Type}, xs: List(a)) -> Nat = match xs
+    [] -> Z()
+    [_ | rest] -> S(list_nat_len(rest))
+
+  ## Stage coverage predicate: non-terminal levels satisfy `blocks(l) * (2 * len(l)) == 256`.
+  @reducible
+  fn stage_coverage_ok(l: Level) -> Bool = match l
+    Done -> true
+    L2(_) -> blocks(L2(Done)) * (2 * len(L2(Done))) == 256
+    L4(_) -> blocks(L4(Done)) * (2 * len(L4(Done))) == 256
+    L8(_) -> blocks(L8(Done)) * (2 * len(L8(Done))) == 256
+    L16(_) -> blocks(L16(Done)) * (2 * len(L16(Done))) == 256
+    L32(_) -> blocks(L32(Done)) * (2 * len(L32(Done))) == 256
+    L64(_) -> blocks(L64(Done)) * (2 * len(L64(Done))) == 256
+    L128(_) -> blocks(L128(Done)) * (2 * len(L128(Done))) == 256
+
+  ## Forward root-table bounds predicate: every accessed index `k + blk` stays in `[1, 127]`.
+  @reducible
+  fn forward_k_in_bounds_ok(l: Level) -> Bool = match l
+    Done -> true
+    L2(_) -> forward_k(L2(Done)) >= 1 and forward_k(L2(Done)) + blocks(L2(Done)) - 1 <= 127
+    L4(_) -> forward_k(L4(Done)) >= 1 and forward_k(L4(Done)) + blocks(L4(Done)) - 1 <= 127
+    L8(_) -> forward_k(L8(Done)) >= 1 and forward_k(L8(Done)) + blocks(L8(Done)) - 1 <= 127
+    L16(_) -> forward_k(L16(Done)) >= 1 and forward_k(L16(Done)) + blocks(L16(Done)) - 1 <= 127
+    L32(_) -> forward_k(L32(Done)) >= 1 and forward_k(L32(Done)) + blocks(L32(Done)) - 1 <= 127
+    L64(_) -> forward_k(L64(Done)) >= 1 and forward_k(L64(Done)) + blocks(L64(Done)) - 1 <= 127
+    L128(_) -> forward_k(L128(Done)) >= 1 and forward_k(L128(Done)) + blocks(L128(Done)) - 1 <= 127
+
+  ## Inverse root-table bounds predicate: every accessed index `k - blk` stays in `[1, 127]`.
+  @reducible
+  fn inverse_k_in_bounds_ok(l: Level) -> Bool = match l
+    Done -> true
+    L2(_) -> inverse_k(L2(Done)) - (blocks(L2(Done)) - 1) >= 1 and inverse_k(L2(Done)) <= 127
+    L4(_) -> inverse_k(L4(Done)) - (blocks(L4(Done)) - 1) >= 1 and inverse_k(L4(Done)) <= 127
+    L8(_) -> inverse_k(L8(Done)) - (blocks(L8(Done)) - 1) >= 1 and inverse_k(L8(Done)) <= 127
+    L16(_) -> inverse_k(L16(Done)) - (blocks(L16(Done)) - 1) >= 1 and inverse_k(L16(Done)) <= 127
+    L32(_) -> inverse_k(L32(Done)) - (blocks(L32(Done)) - 1) >= 1 and inverse_k(L32(Done)) <= 127
+    L64(_) -> inverse_k(L64(Done)) - (blocks(L64(Done)) - 1) >= 1 and inverse_k(L64(Done)) <= 127
+    L128(_) -> inverse_k(L128(Done)) - (blocks(L128(Done)) - 1) >= 1 and inverse_k(L128(Done)) <= 127
+
+  ## Forward/inverse root-slice match: inverse walks `[forward_k(l), inverse_k(l)]` backwards.
+  @reducible
+  fn inverse_range_matches_forward_ok(l: Level) -> Bool = match l
+    Done -> true
+    L2(_) -> inverse_k(L2(Done)) - (blocks(L2(Done)) - 1) == forward_k(L2(Done))
+    L4(_) -> inverse_k(L4(Done)) - (blocks(L4(Done)) - 1) == forward_k(L4(Done))
+    L8(_) -> inverse_k(L8(Done)) - (blocks(L8(Done)) - 1) == forward_k(L8(Done))
+    L16(_) -> inverse_k(L16(Done)) - (blocks(L16(Done)) - 1) == forward_k(L16(Done))
+    L32(_) -> inverse_k(L32(Done)) - (blocks(L32(Done)) - 1) == forward_k(L32(Done))
+    L64(_) -> inverse_k(L64(Done)) - (blocks(L64(Done)) - 1) == forward_k(L64(Done))
+    L128(_) -> inverse_k(L128(Done)) - (blocks(L128(Done)) - 1) == forward_k(L128(Done))
 
   ## Number of smaller butterfly levels: 0 at `L2` through 6 at `L128`.
   ## This is not the root-table index and is not the number of preceding
@@ -93,6 +220,7 @@ mod MlKem.NttStages
   ## This is `128 / len(l)` for nonterminal levels, not `stages_above(l)`.
   ## Literal cases expose the schedule to checked computation. The `Done`
   ## index is a sentinel and is never used to access the root table.
+  @reducible
   fn forward_k(l: Level) -> Int = match l
     Done -> 128
     L2(_) -> 64
@@ -114,6 +242,7 @@ mod MlKem.NttStages
   ## HALVES (64, 32, 16, ...), so its index sequence is `127, 63, 31, ...` =
   ## `2*64-1, 2*32-1, 2*16-1, ...`. Written per constructor for the same
   ## definitional-reduction reason as `forward_k`.
+  @reducible
   fn inverse_k(l: Level) -> Int = match l
     Done -> 255
     L2(_) -> 127
