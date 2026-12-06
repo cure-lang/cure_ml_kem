@@ -34,10 +34,15 @@ mod MlKem
   ## ```
 
   use Std.List
+
   use MlKem.Bits
+
   use MlKem.ModQ
+
   use MlKem.Poly
+
   use MlKem.Sample
+
   use MlKem.Kpke
 
   ## The ML-KEM parameter sets, re-exported for callers.
@@ -59,7 +64,6 @@ mod MlKem
   fn ct_bytes(p: Params) -> Int = 32 * (p.du * p.k + p.dv)
 
   # -- Randomness -------------------------------------------------------------
-
   ## `crypto:strong_rand_bytes/1` -- the BEAM's CSPRNG.
   @extern(:crypto, :strong_rand_bytes, 1)
   fn random_bytes(n: Int) -> Binary
@@ -68,7 +72,6 @@ mod MlKem
   fn random_seed() -> Binary = random_bytes(32)
 
   # -- ML-KEM.KeyGen (Algorithms 16 and 17) ----------------------------------
-
   ## `ML-KEM.KeyGen()`: draw fresh seeds and derive `(ek, dk)`.
   fn keygen(p: Params) -> Tuple(Binary, Binary) = keygen_from(random_seed(), random_seed(), p)
 
@@ -86,10 +89,8 @@ mod MlKem
     %[ek, cat_all([dk_pke, ek, h_ek, z])]
 
   # -- ML-KEM.Encaps (Algorithms 18 and 19) ----------------------------------
-
   ## `ML-KEM.Encaps(ek)`: draw a fresh message and encapsulate.
-  fn encapsulate(ek: Binary, p: Params) -> Tuple(Binary, Binary) =
-    encapsulate_from(ek, random_seed(), p)
+  fn encapsulate(ek: Binary, p: Params) -> Tuple(Binary, Binary) = encapsulate_from(ek, random_seed(), p)
 
   ## `ML-KEM.Encaps_internal(ek, m)`: derive `(K, c)` from a 32-byte message
   ## `m`.
@@ -104,7 +105,6 @@ mod MlKem
     %[key, c]
 
   # -- ML-KEM.Decaps (Algorithm 21) ------------------------------------------
-
   ## `ML-KEM.Decaps(dk, c)`: recover the shared secret.
   ##
   ## The ciphertext is decrypted to a message `m'`, re-encrypted under the
@@ -133,7 +133,6 @@ mod MlKem
   fn same_bytes?(a: Binary, b: Binary) -> Bool = to_bytes(a) == to_bytes(b)
 
   # -- Convenience ------------------------------------------------------------
-
   ## Encapsulate and immediately decapsulate, returning the shared secret
   ## both sides agree on. Useful as a self-check.
   fn roundtrip_key(p: Params) -> Binary =

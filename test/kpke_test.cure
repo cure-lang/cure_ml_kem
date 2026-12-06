@@ -1,25 +1,27 @@
 mod MlKem.Kpke.Test
   use Std.Test
+
   use Std.List
+
   use MlKem.Bits
+
   use MlKem.Poly
+
   use MlKem.Kpke
 
   ## A deterministic 32-byte seed: byte i is (seed * 7 + i) mod 256.
   fn seed(s: Int) -> Binary = pack(seed_bytes(s, 0))
 
-  local fn seed_bytes(s: Int, i: Int) -> List(Int) =
-    pickup
-      i >= 32 -> []
-      else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
+  local fn seed_bytes(s: Int, i: Int) -> List(Int) = pickup
+    i >= 32 -> []
+    else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
 
   ## A deterministic 32-byte message.
   fn message(s: Int) -> Binary = pack(message_bytes(s, 0))
 
-  local fn message_bytes(s: Int, i: Int) -> List(Int) =
-    pickup
-      i >= 32 -> []
-      else    -> [mask(s * 11 + i * 29, 8) | message_bytes(s, i + 1)]
+  local fn message_bytes(s: Int, i: Int) -> List(Int) = pickup
+    i >= 32 -> []
+    else    -> [mask(s * 11 + i * 29, 8) | message_bytes(s, i + 1)]
 
   ## K-PKE round trip for ML-KEM-512 parameters.
   fn test_kpke_roundtrip_512() -> Unit =

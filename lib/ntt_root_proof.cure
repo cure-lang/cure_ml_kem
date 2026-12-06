@@ -1,0 +1,34 @@
+proof MlKem.NttRootProof
+  ## Concrete products in the actual generated table, not an assumed root list.
+  ## The snapshot bridge is kernel-checked before it is used by congruence.
+  ## This does not establish the universal primitive-ModQ/CongMod bridge,
+  ## valid runtime worker accesses, or full transform correctness.
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Equivalent
+
+  use MlKem.Ntt
+
+  use MlKem.NttStages
+
+  use MlKem.NttRoots
+
+  ## All 128 entries agree with the executable bit-reversal/power generator.
+  fn generated_root_table() -> Equivalent(List(Int), zetas(), root_table_snapshot()) = reflexive(root_table_snapshot())
+
+  ## Every nonterminal stage pairs its forward slice with the reverse slice.
+  ## There are 1 + 2 + 4 + 8 + 16 + 32 + 64 = 127 products; Done checks none.
+  fn snapshot_stage_root_pairs(l: Level) -> Equivalent(Bool, stage_root_pairs_ok(root_table_snapshot(), l), True()) = match l
+    Done    -> reflexive(True())
+    L2(_)   -> reflexive(True())
+    L4(_)   -> reflexive(True())
+    L8(_)   -> reflexive(True())
+    L16(_)  -> reflexive(True())
+    L32(_)  -> reflexive(True())
+    L64(_)  -> reflexive(True())
+    L128(_) -> reflexive(True())
+
+  ## Transport the product theorem to the actual runtime table.
+  fn actual_stage_root_pairs(l: Level) -> Equivalent(Bool, stage_root_pairs_ok(zetas(), l), True()) = trans(cong(fn(zs) -> stage_root_pairs_ok(zs, l), generated_root_table()), snapshot_stage_root_pairs(l))

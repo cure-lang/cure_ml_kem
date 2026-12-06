@@ -1,16 +1,18 @@
 mod MlKem.Test
   use Std.Test
+
   use Std.List
+
   use MlKem.Bits
+
   use MlKem
 
   ## A deterministic 32-byte seed: byte i is (s * 7 + i * 13) mod 256.
   fn seed(s: Int) -> Binary = pack(seed_bytes(s, 0))
 
-  local fn seed_bytes(s: Int, i: Int) -> List(Int) =
-    pickup
-      i >= 32 -> []
-      else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
+  local fn seed_bytes(s: Int, i: Int) -> List(Int) = pickup
+    i >= 32 -> []
+    else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
 
   ## Flip one bit of byte `idx` of `b`.
   fn flip_bit(b: Binary, idx: Int) -> Binary =
@@ -23,7 +25,6 @@ mod MlKem.Test
   local fn bit_xor(a: Int, b: Int) -> Int
 
   # -- Key sizes --------------------------------------------------------------
-
   fn test_ek_bytes_512() -> Unit = Std.Test.assert_eq(ek_bytes(params512()), 800)
 
   fn test_ek_bytes_768() -> Unit = Std.Test.assert_eq(ek_bytes(params768()), 1184)
@@ -43,7 +44,6 @@ mod MlKem.Test
   fn test_ct_bytes_1024() -> Unit = Std.Test.assert_eq(ct_bytes(params1024()), 1568)
 
   # -- Generated key sizes ----------------------------------------------------
-
   fn test_keygen_ek_size_512() -> Unit =
     let keys = keygen_from(seed(1), seed(2), params512())
     Std.Test.assert_eq(size(keys.1), 800)
@@ -61,7 +61,6 @@ mod MlKem.Test
     Std.Test.assert_eq(size(keys.2), 3168)
 
   # -- Encapsulation ----------------------------------------------------------
-
   fn test_encaps_key_size() -> Unit =
     let keys = keygen_from(seed(7), seed(8), params512())
     let enc = encapsulate_from(keys.1, seed(9), params512())
@@ -83,7 +82,6 @@ mod MlKem.Test
     Std.Test.assert_eq(size(enc.2), 1568)
 
   # -- The core property: both sides agree ------------------------------------
-
   fn test_roundtrip_512() -> Unit =
     let p = params512()
     let keys = keygen_from(seed(20), seed(21), p)
@@ -106,7 +104,6 @@ mod MlKem.Test
     Std.Test.assert_eq(to_bytes(k), to_bytes(enc.1))
 
   # -- Determinism ------------------------------------------------------------
-
   fn test_keygen_deterministic() -> Unit =
     let a = keygen_from(seed(30), seed(31), params512())
     let b = keygen_from(seed(30), seed(31), params512())
@@ -126,7 +123,6 @@ mod MlKem.Test
     Std.Test.assert(to_bytes(a.1) != to_bytes(b.1))
 
   # -- Implicit rejection -----------------------------------------------------
-
   ## A ciphertext with one flipped bit must not yield the real key.
   fn test_implicit_rejection_512() -> Unit =
     let p = params512()
@@ -151,8 +147,7 @@ mod MlKem.Test
     let keys = keygen_from(seed(46), seed(47), p)
     let enc = encapsulate_from(keys.1, seed(48), p)
     let bad = flip_bit(enc.2, 5)
-    Std.Test.assert_eq(to_bytes(decapsulate(keys.2, bad, p)),
-                       to_bytes(decapsulate(keys.2, bad, p)))
+    Std.Test.assert_eq(to_bytes(decapsulate(keys.2, bad, p)), to_bytes(decapsulate(keys.2, bad, p)))
 
   ## Two different bad ciphertexts give two different rejection keys.
   fn test_implicit_rejection_distinct() -> Unit =
@@ -161,8 +156,7 @@ mod MlKem.Test
     let enc = encapsulate_from(keys.1, seed(51), p)
     let bad1 = flip_bit(enc.2, 0)
     let bad2 = flip_bit(enc.2, 1)
-    Std.Test.assert(to_bytes(decapsulate(keys.2, bad1, p)) !=
-                    to_bytes(decapsulate(keys.2, bad2, p)))
+    Std.Test.assert(to_bytes(decapsulate(keys.2, bad1, p)) != to_bytes(decapsulate(keys.2, bad2, p)))
 
   ## Decapsulating under the wrong key does not recover the secret.
   fn test_wrong_key_rejected() -> Unit =
@@ -173,7 +167,6 @@ mod MlKem.Test
     Std.Test.assert(to_bytes(decapsulate(k2.2, enc.2, p)) != to_bytes(enc.1))
 
   # -- Randomised entry points ------------------------------------------------
-
   ## The CSPRNG-backed keygen produces a well-formed key pair.
   fn test_random_keygen() -> Unit =
     let keys = keygen(params512())

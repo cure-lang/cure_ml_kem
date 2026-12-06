@@ -1,0 +1,69 @@
+mod MlKem.NttAccessTest
+  use Std.Test
+
+  use Std.List
+
+  use Std.Nat
+
+  use MlKem.ModQ
+
+  use MlKem.NttStages
+
+  use MlKem.NttRoots
+
+  use MlKem.NttIndices
+
+  use MlKem.NttAccess
+
+  fn test_forward_counter_stages() -> Unit = Std.Test.assert(forward_counters(levels()))
+
+  fn test_inverse_counter_stages() -> Unit = Std.Test.assert(inverse_counters(levels()))
+
+  fn test_counter_rejects_negative_coefficient() -> Unit = Std.Test.assert_eq(butterfly_counter_bounds(-1, 0, 2, S(Z())), false)
+
+  fn test_counter_rejects_partner_256() -> Unit = Std.Test.assert_eq(butterfly_counter_bounds(128, 0, 128, S(Z())), false)
+
+  fn test_counter_rejects_root_128() -> Unit = Std.Test.assert_eq(forward_pass_counter_bounds(2, nat2(), 128, 0, S(Z())), false)
+
+  fn test_counter_rejects_unused_root_zero() -> Unit = Std.Test.assert_eq(inverse_pass_counter_bounds(128, nat128(), 0, 0, S(Z())), false)
+
+  fn test_zero_iterations_ignore_unused_bad_counters() -> Unit = Std.Test.assert(butterfly_counter_bounds(-999, 999, -1, Z()) and forward_pass_counter_bounds(-1, Z(), 128, -999, Z()) and inverse_pass_counter_bounds(-1, Z(), 0, -999, Z()))
+
+  fn test_forward_stage_access_traces() -> Unit = Std.Test.assert(forward_traces(levels(), coefficients(0, nat256()), root_table_snapshot()))
+
+  fn test_inverse_stage_access_traces() -> Unit = Std.Test.assert(inverse_traces(levels(), coefficients(0, nat256()), root_table_snapshot()))
+
+  fn test_full_forward_access_trace() -> Unit = Std.Test.assert(ntt_accesses_ok(coefficients(0, nat256())))
+
+  fn test_full_inverse_access_trace() -> Unit = Std.Test.assert(inv_ntt_accesses_ok(coefficients(0, nat256())))
+
+  fn test_trace_rejects_short_coefficients() -> Unit = Std.Test.assert_eq(forward_stage_accesses_ok([31], root_table_snapshot(), L2(Done())), false)
+
+  fn test_trace_rejects_oversized_coefficients() -> Unit = Std.Test.assert_eq(inverse_stage_accesses_ok(coefficients(0, S(nat256())), root_table_snapshot(), L2(Done())), false)
+
+  fn test_trace_rejects_short_roots() -> Unit = Std.Test.assert_eq(forward_stage_accesses_ok(coefficients(0, nat256()), [17], L128(Done())), false)
+
+  fn test_done_trace_needs_no_elements() -> Unit = Std.Test.assert(forward_stage_accesses_ok([], [], Done()) and inverse_stage_accesses_ok([], [], Done()))
+
+  local fn levels() -> List(Level) = [Done(), L2(Done()), L4(Done()), L8(Done()), L16(Done()), L32(Done()), L64(Done()), L128(Done())]
+
+  @total true
+  local fn coefficients(index: Int, remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [mod_q(index * index + 17 * index + 31) | coefficients(index + 1, rest)]
+
+  local fn forward_counters(ls: List(Level)) -> Bool = match ls
+    []         -> true
+    [l | rest] -> forward_stage_counter_bounds(l) and forward_counters(rest)
+
+  local fn inverse_counters(ls: List(Level)) -> Bool = match ls
+    []         -> true
+    [l | rest] -> inverse_stage_counter_bounds(l) and inverse_counters(rest)
+
+  local fn forward_traces(ls: List(Level), f: List(Int), zs: List(Int)) -> Bool = match ls
+    []         -> true
+    [l | rest] -> forward_stage_accesses_ok(f, zs, l) and forward_traces(rest, f, zs)
+
+  local fn inverse_traces(ls: List(Level), f: List(Int), zs: List(Int)) -> Bool = match ls
+    []         -> true
+    [l | rest] -> inverse_stage_accesses_ok(f, zs, l) and inverse_traces(rest, f, zs)

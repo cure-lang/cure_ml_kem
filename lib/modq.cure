@@ -76,6 +76,8 @@ mod MlKem.ModQ
   ## 16 bits of structural `Nat` fuel suffice for every `exp >= 0` and the
   ## worker is certified `@total(true)`.
   @total(true)
+
+  @reducible
   fn pow(base: Int, exp: Int) -> Int =
     let b = mod_q(base)
     pickup
@@ -84,6 +86,7 @@ mod MlKem.ModQ
       else     -> pow_bits(b, exp % 3328, 1, pow_fuel16())
 
   ## 16-step structural `Nat` fuel for `pow_bits/4`.
+  @reducible
   local fn pow_fuel16() -> Nat =
     let n2 = plus(S(Z()), S(Z()))
     let n4 = plus(n2, n2)
@@ -91,20 +94,22 @@ mod MlKem.ModQ
     plus(n8, n8)
 
   ## Structural square-and-multiply worker for `pow/2`.
-  @total(true)
-  local fn pow_bits(base: Int, exp: Int, acc: Int, fuel: Nat) -> Int =
-    match fuel
-      Z() -> acc
-      S(rest) ->
-        pickup
-          exp <= 0 -> acc
-          else ->
-            let next_acc = pickup
-              odd?(exp) -> mul(acc, base)
-              else      -> acc
-            pow_bits(mul(base, base), exp / 2, next_acc, rest)
+  @total true
+  local fn pow_bits(base: Int, exp: Int, acc: Int, fuel: Nat) -> Int = match fuel
+    Z() ->
+      acc
+    S(rest) ->
+      pickup
+        exp <= 0 ->
+          acc
+        else ->
+          let next_acc = pickup
+            odd?(exp) -> mul(acc, base)
+            else      -> acc
+          pow_bits(mul(base, base), exp / 2, next_acc, rest)
 
   ## `true` when `n` is odd.
+  @reducible
   fn odd?(n: Int) -> Bool = n % 2 != 0
 
   ## Multiplicative inverse in `Z_q` via Fermat's little theorem:
@@ -116,7 +121,6 @@ mod MlKem.ModQ
   fn invertible?(a: Int) -> Bool = mod_q(a) != 0
 
   # -- Compression (FIPS 203 Compress / Decompress) ---------------------------
-
   ## `Compress_d(x)` for bit width `d`: round `x * 2^d / q` to the nearest
   ## integer, reduced mod `2^d`.
   ##

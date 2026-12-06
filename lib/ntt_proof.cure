@@ -19,11 +19,24 @@ proof MlKem.NttProof
   ## `Z_q` arithmetic. Arithmetic propositions are now writable, but the
   ## modular laws and butterfly invariants still need proofs. See
   ## `ASSESSMENT.md` for the remaining obligations.
-
   use Std.Bool
+
   use Std.Equivalent
+
+  use Std.List
+
   use Std.Nat
+
+  use Std.Int
+
+  use Std.Proof
+
+  use Std.Proof.Math
+
+  use MlKem.ModQ
+
   use MlKem.NttStages
+
   use MlKem.Ntt
 
   ## Both concrete schedules contain exactly seven stages.
@@ -38,30 +51,38 @@ proof MlKem.NttProof
   ## Each inverse starting index is twice the forward index minus one.
   ## Integer arithmetic here is primitive, not modular arithmetic.
   fn inverse_index(l: Level) -> Equivalent(Int, inverse_k(l), 2 * forward_k(l) - 1) = match l
-    Done -> proof chain
-      inverse_k(Done) == 2 * forward_k(Done) - 1
-      because simplify
-    L2(rest) -> proof chain
-      inverse_k(L2(rest)) == 2 * forward_k(L2(rest)) - 1
-      because simplify
-    L4(rest) -> proof chain
-      inverse_k(L4(rest)) == 2 * forward_k(L4(rest)) - 1
-      because simplify
-    L8(rest) -> proof chain
-      inverse_k(L8(rest)) == 2 * forward_k(L8(rest)) - 1
-      because simplify
-    L16(rest) -> proof chain
-      inverse_k(L16(rest)) == 2 * forward_k(L16(rest)) - 1
-      because simplify
-    L32(rest) -> proof chain
-      inverse_k(L32(rest)) == 2 * forward_k(L32(rest)) - 1
-      because simplify
-    L64(rest) -> proof chain
-      inverse_k(L64(rest)) == 2 * forward_k(L64(rest)) - 1
-      because simplify
-    L128(rest) -> proof chain
-      inverse_k(L128(rest)) == 2 * forward_k(L128(rest)) - 1
-      because simplify
+    Done ->
+      proof chain
+        inverse_k(Done) == 2 * forward_k(Done) - 1
+        because simplify
+    L2(rest) ->
+      proof chain
+        inverse_k(L2(rest)) == 2 * forward_k(L2(rest)) - 1
+        because simplify
+    L4(rest) ->
+      proof chain
+        inverse_k(L4(rest)) == 2 * forward_k(L4(rest)) - 1
+        because simplify
+    L8(rest) ->
+      proof chain
+        inverse_k(L8(rest)) == 2 * forward_k(L8(rest)) - 1
+        because simplify
+    L16(rest) ->
+      proof chain
+        inverse_k(L16(rest)) == 2 * forward_k(L16(rest)) - 1
+        because simplify
+    L32(rest) ->
+      proof chain
+        inverse_k(L32(rest)) == 2 * forward_k(L32(rest)) - 1
+        because simplify
+    L64(rest) ->
+      proof chain
+        inverse_k(L64(rest)) == 2 * forward_k(L64(rest)) - 1
+        because simplify
+    L128(rest) ->
+      proof chain
+        inverse_k(L128(rest)) == 2 * forward_k(L128(rest)) - 1
+        because simplify
 
   ## The terminal state has no stages left.
   fn stages_done_empty() -> Equivalent(Nat, stages(Done), Z()) = stages.Done()
@@ -77,54 +98,260 @@ proof MlKem.NttProof
   ## Every non-terminal butterfly stage covers all 256 coefficients:
   ## `blocks(l) * (2 * len(l)) == 256`.
   fn stage_coverage(l: Level) -> Equivalent(Bool, stage_coverage_ok(l), True()) = match l
-    Done -> reflexive(True())
-    L2(_) -> reflexive(True())
-    L4(_) -> reflexive(True())
-    L8(_) -> reflexive(True())
-    L16(_) -> reflexive(True())
-    L32(_) -> reflexive(True())
-    L64(_) -> reflexive(True())
+    Done    -> reflexive(True())
+    L2(_)   -> reflexive(True())
+    L4(_)   -> reflexive(True())
+    L8(_)   -> reflexive(True())
+    L16(_)  -> reflexive(True())
+    L32(_)  -> reflexive(True())
+    L64(_)  -> reflexive(True())
     L128(_) -> reflexive(True())
 
   ## Every non-terminal forward stage accesses only root-table entries in `[1, 127]`.
   fn forward_k_in_bounds(l: Level) -> Equivalent(Bool, forward_k_in_bounds_ok(l), True()) = match l
-    Done -> reflexive(True())
-    L2(_) -> reflexive(True())
-    L4(_) -> reflexive(True())
-    L8(_) -> reflexive(True())
-    L16(_) -> reflexive(True())
-    L32(_) -> reflexive(True())
-    L64(_) -> reflexive(True())
+    Done    -> reflexive(True())
+    L2(_)   -> reflexive(True())
+    L4(_)   -> reflexive(True())
+    L8(_)   -> reflexive(True())
+    L16(_)  -> reflexive(True())
+    L32(_)  -> reflexive(True())
+    L64(_)  -> reflexive(True())
     L128(_) -> reflexive(True())
 
   ## Every non-terminal inverse stage accesses only root-table entries in `[1, 127]`.
   fn inverse_k_in_bounds(l: Level) -> Equivalent(Bool, inverse_k_in_bounds_ok(l), True()) = match l
-    Done -> reflexive(True())
-    L2(_) -> reflexive(True())
-    L4(_) -> reflexive(True())
-    L8(_) -> reflexive(True())
-    L16(_) -> reflexive(True())
-    L32(_) -> reflexive(True())
-    L64(_) -> reflexive(True())
+    Done    -> reflexive(True())
+    L2(_)   -> reflexive(True())
+    L4(_)   -> reflexive(True())
+    L8(_)   -> reflexive(True())
+    L16(_)  -> reflexive(True())
+    L32(_)  -> reflexive(True())
+    L64(_)  -> reflexive(True())
     L128(_) -> reflexive(True())
 
   ## At every non-terminal level, the inverse stage visits the exact same root
   ## slice `[forward_k(l), inverse_k(l)]` in reverse order.
   fn inverse_range_matches_forward(l: Level) -> Equivalent(Bool, inverse_range_matches_forward_ok(l), True()) = match l
-    Done -> reflexive(True())
-    L2(_) -> reflexive(True())
-    L4(_) -> reflexive(True())
-    L8(_) -> reflexive(True())
-    L16(_) -> reflexive(True())
-    L32(_) -> reflexive(True())
-    L64(_) -> reflexive(True())
+    Done    -> reflexive(True())
+    L2(_)   -> reflexive(True())
+    L4(_)   -> reflexive(True())
+    L8(_)   -> reflexive(True())
+    L16(_)  -> reflexive(True())
+    L32(_)  -> reflexive(True())
+    L64(_)  -> reflexive(True())
     L128(_) -> reflexive(True())
+
+  ## Structural block fuel agrees with the stage table, including zero at Done.
+  fn blocks_fuel_matches_table(l: Level) -> Equivalent(Int, FromNat(blocks_nat(l)), blocks(l)) = match l
+    Done    -> reflexive(0)
+    L2(_)   -> reflexive(64)
+    L4(_)   -> reflexive(32)
+    L8(_)   -> reflexive(16)
+    L16(_)  -> reflexive(8)
+    L32(_)  -> reflexive(4)
+    L64(_)  -> reflexive(2)
+    L128(_) -> reflexive(1)
+
+  ## Nonterminal butterfly fuel agrees with the integer butterfly length.
+  ## Done has zero block fuel, so its different length sentinel is never used.
+  fn len_fuel_matches_table(l: Level, active: Equivalent(Bool, done?(l), False())) -> Equivalent(Int, FromNat(len_nat(l)), len(l)) = match l
+    Done    -> match active
+    L2(_)   -> reflexive(2)
+    L4(_)   -> reflexive(4)
+    L8(_)   -> reflexive(8)
+    L16(_)  -> reflexive(16)
+    L32(_)  -> reflexive(32)
+    L64(_)  -> reflexive(64)
+    L128(_) -> reflexive(128)
+
+  ## A directly invoked terminal stage is a no-op for any input and root list.
+  fn ntt_done_stage_identity(f: List(Int), zs: List(Int)) -> Equivalent(List(Int), ntt_stage(f, zs, Done()), f) = reflexive(f)
+
+  fn inv_ntt_done_stage_identity(f: List(Int), zs: List(Int)) -> Equivalent(List(Int), inv_ntt_stage(f, zs, Done()), f) = reflexive(f)
 
   ## Universal length preservation: `zeros_nat(n)` has length `n` for every `n : Nat`.
   fn zeros_nat_length(n: Nat) -> Equivalent(Nat, list_nat_len(zeros_nat(n)), n) = match n
-    Z() -> reflexive(Z())
+    Z()  -> reflexive(Z())
     S(k) -> rewrite zeros_nat_length(k) in reflexive(S(k))
 
   ## The zero polynomial has exactly 256 coefficients.
-  fn zero_poly_length() -> Equivalent(Nat, list_nat_len(zero()), nat256()) =
-    zeros_nat_length(nat256())
+  fn zero_poly_length() -> Equivalent(Nat, list_nat_len(zero()), nat256()) = zeros_nat_length(nat256())
+
+  ## Branch lemma for `set_at_int_length`.
+  fn set_at_branch_length(hit: Bool, h: Int, t: List(Int), idx: Int, v: Int, ih: Equivalent(Nat, list_nat_len(set_at_int(t, idx - 1, v)), list_nat_len(t))) -> Equivalent(Nat, list_nat_len(set_at_branch(hit, h, t, idx, v)), S(list_nat_len(t))) = match hit
+    True()  -> reflexive(S(list_nat_len(t)))
+    False() -> rewrite ih in reflexive(S(list_nat_len(t)))
+
+  ## Updating a coefficient with `set_at_int` preserves list length for every list,
+  ## index, and replacement value.
+  fn set_at_int_length(xs: List(Int), idx: Int, v: Int) -> Equivalent(Nat, list_nat_len(set_at_int(xs, idx, v)), list_nat_len(xs)) = match xs
+    []      -> reflexive(Z())
+    [h | t] -> set_at_branch_length(idx == 0, h, t, idx, v, set_at_int_length(t, idx - 1, v))
+
+  ## Scaling a polynomial preserves its length.
+  fn scale_length(xs: List(Int), k: Int) -> Equivalent(Nat, list_nat_len(scale(xs, k)), list_nat_len(xs)) = match xs
+    []      -> reflexive(Z())
+    [h | t] -> rewrite scale_length(t, k) in reflexive(S(list_nat_len(t)))
+
+  ## `ntt_butterflies` preserves coefficient-list length for every `rem : Nat`.
+  fn ntt_butterflies_length(f: List(Int), z: Int, start: Int, j: Int, l: Int, rem: Nat) -> Equivalent(Nat, list_nat_len(ntt_butterflies(f, z, start, j, l, rem)), list_nat_len(f)) = match rem
+    Z() ->
+      reflexive(list_nat_len(f))
+    S(rest) ->
+      let i = start + j
+      let a = nth(f, i, 0)
+      let b = nth(f, i + l, 0)
+      let t = MlKem.ModQ.mul(z, b)
+      let f2 = set_at_int(f, i + l, MlKem.ModQ.sub(a, t))
+      let f3 = set_at_int(f2, i, MlKem.ModQ.add(a, t))
+      trans(ntt_butterflies_length(f3, z, start, j + 1, l, rest), trans(set_at_int_length(f2, i, MlKem.ModQ.add(a, t)), set_at_int_length(f, i + l, MlKem.ModQ.sub(a, t))))
+
+  ## `ntt_pass` preserves coefficient-list length for every block count `rem : Nat`.
+  fn ntt_pass_length(f: List(Int), zs: List(Int), l: Int, l_steps: Nat, k: Int, start: Int, rem: Nat) -> Equivalent(Nat, list_nat_len(ntt_pass(f, zs, l, l_steps, k, start, rem)), list_nat_len(f)) = match rem
+    Z() ->
+      reflexive(list_nat_len(f))
+    S(rest) ->
+      let z = zeta_at(zs, k)
+      let f2 = ntt_butterflies(f, z, start, 0, l, l_steps)
+      trans(ntt_pass_length(f2, zs, l, l_steps, k + 1, start + 2 * l, rest), ntt_butterflies_length(f, z, start, 0, l, l_steps))
+
+  ## Executing one forward butterfly stage preserves coefficient-list length.
+  fn ntt_stage_length(f: List(Int), zs: List(Int), l: Level) -> Equivalent(Nat, list_nat_len(ntt_stage(f, zs, l)), list_nat_len(f)) = ntt_pass_length(f, zs, len(l), len_nat(l), forward_k(l), 0, blocks_nat(l))
+
+  ## Walking any `Level` schedule with `ntt_stages` preserves coefficient-list length.
+  fn ntt_stages_length(f: List(Int), zs: List(Int), l: Level) -> Equivalent(Nat, list_nat_len(ntt_stages(f, zs, l)), list_nat_len(f)) = match l
+    Done ->
+      cong(fn(xs) -> list_nat_len(xs), ntt_stages.Done(f, zs))
+    L2(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), ntt_stages.L2(rest, f, zs)), trans(ntt_stages_length(ntt_stage(f, zs, L2(rest)), zs, rest), ntt_stage_length(f, zs, L2(rest))))
+    L4(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), ntt_stages.L4(rest, f, zs)), trans(ntt_stages_length(ntt_stage(f, zs, L4(rest)), zs, rest), ntt_stage_length(f, zs, L4(rest))))
+    L8(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), ntt_stages.L8(rest, f, zs)), trans(ntt_stages_length(ntt_stage(f, zs, L8(rest)), zs, rest), ntt_stage_length(f, zs, L8(rest))))
+    L16(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), ntt_stages.L16(rest, f, zs)), trans(ntt_stages_length(ntt_stage(f, zs, L16(rest)), zs, rest), ntt_stage_length(f, zs, L16(rest))))
+    L32(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), ntt_stages.L32(rest, f, zs)), trans(ntt_stages_length(ntt_stage(f, zs, L32(rest)), zs, rest), ntt_stage_length(f, zs, L32(rest))))
+    L64(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), ntt_stages.L64(rest, f, zs)), trans(ntt_stages_length(ntt_stage(f, zs, L64(rest)), zs, rest), ntt_stage_length(f, zs, L64(rest))))
+    L128(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), ntt_stages.L128(rest, f, zs)), trans(ntt_stages_length(ntt_stage(f, zs, L128(rest)), zs, rest), ntt_stage_length(f, zs, L128(rest))))
+
+  ## Transport length along a checked equality of unary functions.
+  ## Wrapper definitions are compared before applying a concrete stage schedule.
+  fn transport_length(f: List(Int), actual: (List(Int)) -> List(Int), expanded: (List(Int)) -> List(Int), same: Equivalent((List(Int)) -> List(Int), actual, expanded), preserves: Equivalent(Nat, list_nat_len(expanded(f)), list_nat_len(f))) -> Equivalent(Nat, list_nat_len(actual(f)), list_nat_len(f)) = trans(cong(fn(transform) -> list_nat_len(transform(f)), same), preserves)
+
+  ## Full forward NTT preserves coefficient-list length for every input list.
+  fn ntt_length(f: List(Int)) -> Equivalent(Nat, list_nat_len(ntt(f)), list_nat_len(f)) = transport_length(f, ntt, fn(value) -> ntt_stages(value, zetas(), forward()), reflexive(ntt), ntt_stages_length(f, zetas(), forward()))
+
+  ## `inv_ntt_butterflies` preserves coefficient-list length for every `rem : Nat`.
+  fn inv_ntt_butterflies_length(f: List(Int), z: Int, start: Int, j: Int, l: Int, rem: Nat) -> Equivalent(Nat, list_nat_len(inv_ntt_butterflies(f, z, start, j, l, rem)), list_nat_len(f)) = match rem
+    Z() ->
+      reflexive(list_nat_len(f))
+    S(rest) ->
+      let i = start + j
+      let a = nth(f, i, 0)
+      let b = nth(f, i + l, 0)
+      let s = MlKem.ModQ.add(a, b)
+      let t = MlKem.ModQ.mul(z, MlKem.ModQ.sub(b, a))
+      let f2 = set_at_int(f, i, s)
+      let f3 = set_at_int(f2, i + l, t)
+      trans(inv_ntt_butterflies_length(f3, z, start, j + 1, l, rest), trans(set_at_int_length(f2, i + l, t), set_at_int_length(f, i, s)))
+
+  ## `inv_ntt_pass` preserves coefficient-list length for every block count `rem : Nat`.
+  fn inv_ntt_pass_length(f: List(Int), zs: List(Int), l: Int, l_steps: Nat, k: Int, start: Int, rem: Nat) -> Equivalent(Nat, list_nat_len(inv_ntt_pass(f, zs, l, l_steps, k, start, rem)), list_nat_len(f)) = match rem
+    Z() ->
+      reflexive(list_nat_len(f))
+    S(rest) ->
+      let z = zeta_at(zs, k)
+      let f2 = inv_ntt_butterflies(f, z, start, 0, l, l_steps)
+      trans(inv_ntt_pass_length(f2, zs, l, l_steps, k - 1, start + 2 * l, rest), inv_ntt_butterflies_length(f, z, start, 0, l, l_steps))
+
+  ## Executing one inverse butterfly stage preserves coefficient-list length.
+  fn inv_ntt_stage_length(f: List(Int), zs: List(Int), l: Level) -> Equivalent(Nat, list_nat_len(inv_ntt_stage(f, zs, l)), list_nat_len(f)) = inv_ntt_pass_length(f, zs, len(l), len_nat(l), inverse_k(l), 0, blocks_nat(l))
+
+  ## Walking any `Level` schedule with `inv_ntt_stages` preserves coefficient-list length.
+  fn inv_ntt_stages_length(f: List(Int), zs: List(Int), l: Level) -> Equivalent(Nat, list_nat_len(inv_ntt_stages(f, zs, l)), list_nat_len(f)) = match l
+    Done ->
+      cong(fn(xs) -> list_nat_len(xs), inv_ntt_stages.Done(f, zs))
+    L2(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), inv_ntt_stages.L2(rest, f, zs)), trans(inv_ntt_stages_length(inv_ntt_stage(f, zs, L2(rest)), zs, rest), inv_ntt_stage_length(f, zs, L2(rest))))
+    L4(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), inv_ntt_stages.L4(rest, f, zs)), trans(inv_ntt_stages_length(inv_ntt_stage(f, zs, L4(rest)), zs, rest), inv_ntt_stage_length(f, zs, L4(rest))))
+    L8(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), inv_ntt_stages.L8(rest, f, zs)), trans(inv_ntt_stages_length(inv_ntt_stage(f, zs, L8(rest)), zs, rest), inv_ntt_stage_length(f, zs, L8(rest))))
+    L16(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), inv_ntt_stages.L16(rest, f, zs)), trans(inv_ntt_stages_length(inv_ntt_stage(f, zs, L16(rest)), zs, rest), inv_ntt_stage_length(f, zs, L16(rest))))
+    L32(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), inv_ntt_stages.L32(rest, f, zs)), trans(inv_ntt_stages_length(inv_ntt_stage(f, zs, L32(rest)), zs, rest), inv_ntt_stage_length(f, zs, L32(rest))))
+    L64(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), inv_ntt_stages.L64(rest, f, zs)), trans(inv_ntt_stages_length(inv_ntt_stage(f, zs, L64(rest)), zs, rest), inv_ntt_stage_length(f, zs, L64(rest))))
+    L128(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), inv_ntt_stages.L128(rest, f, zs)), trans(inv_ntt_stages_length(inv_ntt_stage(f, zs, L128(rest)), zs, rest), inv_ntt_stage_length(f, zs, L128(rest))))
+
+  ## Full inverse NTT preserves coefficient-list length for every input list.
+  fn inv_ntt_length(f: List(Int)) -> Equivalent(Nat, list_nat_len(inv_ntt(f)), list_nat_len(f)) = transport_length(f, inv_ntt, fn(value) -> inv_ntt_stages(value, zetas(), backward()), reflexive(inv_ntt), inv_ntt_stages_length(f, zetas(), backward()))
+
+  ## `zetas_from(i, rem)` produces exactly `rem` entries.
+  fn zetas_from_length(i: Int, rem: Nat) -> Equivalent(Nat, list_nat_len(zetas_from(i, rem)), rem) = match rem
+    Z() ->
+      cong(fn(xs) -> list_nat_len(xs), zetas_from.Z(i))
+    S(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), zetas_from.S(rest, i)), cong(fn(value) -> S(value), zetas_from_length(i + 1, rest)))
+
+  ## The forward zeta table has exactly 128 entries.
+  fn zetas_length() -> Equivalent(Nat, list_nat_len(zetas()), nat128()) = zetas_from_length(0, nat128())
+
+  ## `inv_zetas_from(i, rem)` produces exactly `rem` entries.
+  fn inv_zetas_from_length(i: Int, rem: Nat) -> Equivalent(Nat, list_nat_len(inv_zetas_from(i, rem)), rem) = match rem
+    Z() ->
+      cong(fn(xs) -> list_nat_len(xs), inv_zetas_from.Z(i))
+    S(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), inv_zetas_from.S(rest, i)), cong(fn(value) -> S(value), inv_zetas_from_length(i + 1, rest)))
+
+  ## The inverse zeta table has exactly 128 entries.
+  fn inv_zetas_length() -> Equivalent(Nat, list_nat_len(inv_zetas()), nat128()) = inv_zetas_from_length(0, nat128())
+
+  ## `pointwise_pairs` produces `2 * rem` (`plus(rem, rem)`) coefficients.
+  fn pointwise_pairs_length(a: List(Int), b: List(Int), i: Int, rem: Nat) -> Equivalent(Nat, list_nat_len(pointwise_pairs(a, b, i, rem)), plus(rem, rem)) = match rem
+    Z() ->
+      cong(fn(xs) -> list_nat_len(xs), pointwise_pairs.Z(a, b, i))
+    S(rest) ->
+      trans(cong(fn(xs) -> list_nat_len(xs), pointwise_pairs.S(rest, a, b, i)), trans(cong(fn(value) -> S(S(value)), pointwise_pairs_length(a, b, i + 1, rest)), sym(cong(fn(value) -> S(value), plus_succ_right(rest, rest)))))
+
+  ## `pointwise(a, b)` always produces 256 coefficients.
+  fn pointwise_length(a: List(Int), b: List(Int)) -> Equivalent(Nat, list_nat_len(pointwise(a, b)), nat256()) = pointwise_pairs_length(a, b, 0, nat128())
+
+  ## Transport fixed output length along a checked equality of binary functions.
+  fn transport_product_length(a: List(Int), b: List(Int), actual: (List(Int), List(Int)) -> List(Int), expanded: (List(Int), List(Int)) -> List(Int), same: Equivalent((List(Int), List(Int)) -> List(Int), actual, expanded), produces: Equivalent(Nat, list_nat_len(expanded(a, b)), nat256())) -> Equivalent(Nat, list_nat_len(actual(a, b)), nat256()) = trans(cong(fn(multiply) -> list_nat_len(multiply(a, b)), same), produces)
+
+  ## The complete multiplication pipeline always produces 256 coefficients.
+  fn poly_mul_length(a: List(Int), b: List(Int)) -> Equivalent(Nat, list_nat_len(poly_mul(a, b)), nat256()) =
+    let prod = pointwise(ntt(a), ntt(b))
+    transport_product_length(a, b, poly_mul, fn(left, right) -> scale(inv_ntt(pointwise(ntt(left), ntt(right))), MlKem.ModQ.inv(128)), reflexive(poly_mul), trans(scale_length(inv_ntt(prod), MlKem.ModQ.inv(128)), trans(inv_ntt_length(prod), pointwise_length(ntt(a), ntt(b)))))
+
+  ## Remove equal successor constructors from a natural-number equality.
+  fn successor_injective(left: Nat, right: Nat, same: Equivalent(Nat, S(left), S(right))) -> Equivalent(Nat, left, right) = match same
+    reflexive() -> reflexive(left)
+
+  ## Addition preserves the common length of equal-length coefficient lists.
+  fn poly_add_length(a: List(Int), b: List(Int), same: Equivalent(Nat, list_nat_len(a), list_nat_len(b))) -> Equivalent(Nat, list_nat_len(poly_add(a, b)), list_nat_len(a)) = match a
+    [] ->
+      reflexive(Z())
+    [x | xs] ->
+      match b
+        [] ->
+          match same
+        [y | ys] ->
+          rewrite poly_add_length(xs, ys, successor_injective(list_nat_len(xs), list_nat_len(ys), same)) in reflexive(S(list_nat_len(xs)))
+
+  ## Subtraction preserves the common length of equal-length coefficient lists.
+  fn poly_sub_length(a: List(Int), b: List(Int), same: Equivalent(Nat, list_nat_len(a), list_nat_len(b))) -> Equivalent(Nat, list_nat_len(poly_sub(a, b)), list_nat_len(a)) = match a
+    [] ->
+      reflexive(Z())
+    [x | xs] ->
+      match b
+        [] ->
+          match same
+        [y | ys] ->
+          rewrite poly_sub_length(xs, ys, successor_injective(list_nat_len(xs), list_nat_len(ys), same)) in reflexive(S(list_nat_len(xs)))

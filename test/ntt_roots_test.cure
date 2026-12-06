@@ -1,0 +1,70 @@
+mod MlKem.NttRootsTest
+  use Std.Test
+
+  use Std.List
+
+  use Std.Nat
+
+  use MlKem.Bits
+
+  use MlKem.Ntt
+
+  use MlKem.NttStages
+
+  use MlKem.NttRoots
+
+  fn test_generated_root_snapshot() -> Unit = Std.Test.assert_eq(zetas(), root_table_snapshot())
+
+  fn test_root_snapshot_length() -> Unit = Std.Test.assert_eq(length(root_table_snapshot()), 128)
+
+  fn test_structural_root_slices() -> Unit = Std.Test.assert(all_slices(zetas(), forward()))
+
+  fn test_corrupted_root_is_rejected() -> Unit = Std.Test.assert_eq(stage_root_pairs_ok(set_at_int(root_table_snapshot(), 1, 1), L128(Done())), false)
+
+  fn test_missing_roots_are_rejected() -> Unit = Std.Test.assert_eq(stage_root_pairs_ok([], L128(Done())), false)
+
+  fn test_done_checks_no_root_access() -> Unit = Std.Test.assert(stage_root_pairs_ok([], Done()))
+
+  fn test_bitwise_wrappers_match_signed_native_operations() -> Unit = Std.Test.assert(all_bitwise([-18446744073709551617, -17, -1, 0, 1, 17, 18446744073709551617], [-17, -1, 0, 1, 17]))
+
+  fn test_bitwise_wrappers_match_negative_native_shifts() -> Unit = Std.Test.assert(all_shifts([-18446744073709551617, -17, -1, 0, 1, 17, 18446744073709551617], [-4, -1, 0, 1, 4]))
+
+  local fn all_slices(zs: List(Int), l: Level) -> Bool = match l
+    Done -> true
+    _    -> stage_root_pairs_ok(zs, l) and all_slices(zs, next(l))
+
+  local fn all_bitwise(xs: List(Int), ys: List(Int)) -> Bool = match xs
+    []         -> true
+    [x | rest] -> bitwise_row(x, ys) and all_bitwise(rest, ys)
+
+  local fn bitwise_row(x: Int, ys: List(Int)) -> Bool = match ys
+    [] ->
+      true
+    [y | rest] ->
+      bit_and(x, y) == native_band(x, y) and bit_or(x, y) == native_bor(x, y) and bit_xor(x, y) == native_bxor(x, y) and bitwise_row(x, rest)
+
+  local fn all_shifts(xs: List(Int), shifts: List(Int)) -> Bool = match xs
+    []         -> true
+    [x | rest] -> shift_row(x, shifts) and all_shifts(rest, shifts)
+
+  local fn shift_row(x: Int, shifts: List(Int)) -> Bool = match shifts
+    [] ->
+      true
+    [amount | rest] ->
+      shift_left(x, amount) == native_bsl(x, amount) and shift_right(x, amount) == native_bsr(x, amount) and shift_row(x, rest)
+
+  ## Independent runtime references only; never imported by the proof container.
+  @extern(:erlang, :band, 2)
+  local fn native_band(a: Int, b: Int) -> Int
+
+  @extern(:erlang, :bor, 2)
+  local fn native_bor(a: Int, b: Int) -> Int
+
+  @extern(:erlang, :bxor, 2)
+  local fn native_bxor(a: Int, b: Int) -> Int
+
+  @extern(:erlang, :bsl, 2)
+  local fn native_bsl(a: Int, b: Int) -> Int
+
+  @extern(:erlang, :bsr, 2)
+  local fn native_bsr(a: Int, b: Int) -> Int

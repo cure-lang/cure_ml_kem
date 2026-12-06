@@ -26,10 +26,15 @@ mod MlKem.Kpke
   ## `A_hat` when `t = A*s + e` is written with row vectors.
 
   use Std.List
+
   use MlKem.ModQ
+
   use MlKem.Bits
+
   use MlKem.Poly
+
   use MlKem.Ntt
+
   use Std.Binary
 
   ## `Bits.cat/2` under a distinct name.
@@ -38,6 +43,7 @@ mod MlKem.Kpke
   ## `Poly.zero/0` under a distinct name, so the import of `MlKem.Ntt`
   ## (which also exports `zero/0`) does not make the call ambiguous.
   local fn zero_poly() -> List(Int) = zeros(256)
+
   use MlKem.Sample
 
   ## A K-PKE parameter set.
@@ -62,13 +68,11 @@ mod MlKem.Kpke
   fn inv_ntt_normalised(f: List(Int)) -> List(Int) = scale(inv_ntt(f), inv(128))
 
   ## `inv_ntt_normalised` applied to every polynomial of a vector.
-  fn vector_inv_ntt_normalised(v: List(List(Int))) -> List(List(Int)) =
-    match v
-      [] -> []
-      [p | rest] -> [inv_ntt_normalised(p) | vector_inv_ntt_normalised(rest)]
+  fn vector_inv_ntt_normalised(v: List(List(Int))) -> List(List(Int)) = match v
+    []         -> []
+    [p | rest] -> [inv_ntt_normalised(p) | vector_inv_ntt_normalised(rest)]
 
   # -- Matrix and vector sampling --------------------------------------------
-
   ## Build the `k x k` matrix `A_hat` from seed `rho`.
   ##
   ## Row `i` holds `A_hat[i][0..k-1]`, where
@@ -77,149 +81,115 @@ mod MlKem.Kpke
   ## `A_hat[i][j] <- SampleNTT(XOF(rho, j, i))`). Getting this backwards
   ## still round-trips against itself, so only the official test vectors
   ## catch it.
-  fn generate_matrix(rho: Binary, k: Int) -> List(List(List(Int))) =
-    matrix_rows(rho, k, 0)
+  fn generate_matrix(rho: Binary, k: Int) -> List(List(List(Int))) = matrix_rows(rho, k, 0)
 
   ## Worker for `generate_matrix/2`.
-  local fn matrix_rows(rho: Binary, k: Int, i: Int) -> List(List(List(Int))) =
-    pickup
-      i >= k -> []
-      else   -> [matrix_cols(rho, k, i, 0) | matrix_rows(rho, k, i + 1)]
+  local fn matrix_rows(rho: Binary, k: Int, i: Int) -> List(List(List(Int))) = pickup
+    i >= k -> []
+    else   -> [matrix_cols(rho, k, i, 0) | matrix_rows(rho, k, i + 1)]
 
   ## Row `i` of the matrix, columns `j` in `[0, k)`.
-  local fn matrix_cols(rho: Binary, k: Int, i: Int, j: Int) -> List(List(Int)) =
-    pickup
-      j >= k -> []
-      else   -> [sample_matrix_entry(rho, j, i) | matrix_cols(rho, k, i, j + 1)]
+  local fn matrix_cols(rho: Binary, k: Int, i: Int, j: Int) -> List(List(Int)) = pickup
+    j >= k -> []
+    else   -> [sample_matrix_entry(rho, j, i) | matrix_cols(rho, k, i, j + 1)]
 
   ## Sample a vector of `k` polynomials in the NTT domain from `sigma`.
   ##
   ## `nonce` is the running PRF counter; it returns the vector and the next
   ## free nonce so a caller can keep sampling without collisions.
-  fn sample_vector_ntt(sigma: Binary, eta: Int, k: Int, nonce: Int) -> Tuple(List(List(Int)), Int) =
-    sample_vector_ntt_from(sigma, eta, k, 0, nonce, [])
+  fn sample_vector_ntt(sigma: Binary, eta: Int, k: Int, nonce: Int) -> Tuple(List(List(Int)), Int) = sample_vector_ntt_from(sigma, eta, k, 0, nonce, [])
 
   ## Worker for `sample_vector_ntt/4`.
-  local fn sample_vector_ntt_from(
-    sigma: Binary,
-    eta: Int,
-    k: Int,
-    i: Int,
-    nonce: Int,
-    acc: List(List(Int))
-  ) -> Tuple(List(List(Int)), Int) =
-    pickup
-      i >= k -> %[acc, nonce]
-      else ->
-        let p = sample_poly_cbd(sigma, nonce, eta)
-        sample_vector_ntt_from(sigma, eta, k, i + 1, nonce + 1, append(acc, [p]))
+  local fn sample_vector_ntt_from(sigma: Binary, eta: Int, k: Int, i: Int, nonce: Int, acc: List(List(Int))) -> Tuple(List(List(Int)), Int) = pickup
+    i >= k ->
+      %[acc, nonce]
+    else ->
+      let p = sample_poly_cbd(sigma, nonce, eta)
+      sample_vector_ntt_from(sigma, eta, k, i + 1, nonce + 1, append(acc, [p]))
 
   ## Sample a vector of `k` polynomials in the coefficient domain (no NTT).
-  fn sample_vector(sigma: Binary, eta: Int, k: Int, nonce: Int) -> Tuple(List(List(Int)), Int) =
-    sample_vector_ntt(sigma, eta, k, nonce)
+  fn sample_vector(sigma: Binary, eta: Int, k: Int, nonce: Int) -> Tuple(List(List(Int)), Int) = sample_vector_ntt(sigma, eta, k, nonce)
 
   # -- Matrix-vector product --------------------------------------------------
-
   ## `A_hat * v` in the NTT domain: row `i` is the inner product of row `i`
   ## of `a` with `v`.
-  fn matrix_vector_mul(a: List(List(List(Int))), v: List(List(Int))) -> List(List(Int)) =
-    matrix_vector_rows(a, v, 0)
+  fn matrix_vector_mul(a: List(List(List(Int))), v: List(List(Int))) -> List(List(Int)) = matrix_vector_rows(a, v, 0)
 
   ## Worker for `matrix_vector_mul/2`.
-  local fn matrix_vector_rows(
-    a: List(List(List(Int))),
-    v: List(List(Int)),
-    i: Int
-  ) -> List(List(Int)) =
-    pickup
-      i >= length(a) -> []
-      else ->
-        let row = nth(a, i, [])
-        [inner_product_ntt(row, v) | matrix_vector_rows(a, v, i + 1)]
+  local fn matrix_vector_rows(a: List(List(List(Int))), v: List(List(Int)), i: Int) -> List(List(Int)) = pickup
+    i >= length(a) ->
+      []
+    else ->
+      let row = nth(a, i, [])
+      [inner_product_ntt(row, v) | matrix_vector_rows(a, v, i + 1)]
 
   ## Inner product of two NTT-domain vectors using `MultiplyNTTs`.
-  fn inner_product_ntt(a: List(List(Int)), b: List(List(Int))) -> List(Int) =
-    inner_product_ntt_from(a, b, 0, zero_poly())
+  fn inner_product_ntt(a: List(List(Int)), b: List(List(Int))) -> List(Int) = inner_product_ntt_from(a, b, 0, zero_poly())
 
   ## Worker for `inner_product_ntt/2`.
-  local fn inner_product_ntt_from(
-    a: List(List(Int)),
-    b: List(List(Int)),
-    i: Int,
-    acc: List(Int)
-  ) -> List(Int) =
-    pickup
-      i >= length(a) -> acc
-      else ->
-        let ai = nth(a, i, zero_poly())
-        let bi = nth(b, i, zero_poly())
-        inner_product_ntt_from(a, b, i + 1, poly_add(acc, pointwise(ai, bi)))
+  local fn inner_product_ntt_from(a: List(List(Int)), b: List(List(Int)), i: Int, acc: List(Int)) -> List(Int) = pickup
+    i >= length(a) ->
+      acc
+    else ->
+      let ai = nth(a, i, zero_poly())
+      let bi = nth(b, i, zero_poly())
+      inner_product_ntt_from(a, b, i + 1, poly_add(acc, pointwise(ai, bi)))
 
   ## Transpose `A_hat` so `A_hat^T * v` can be computed by the same helper.
-  fn transpose(a: List(List(List(Int)))) -> List(List(List(Int))) =
-    transpose_rows(a, 0, length(a))
+  fn transpose(a: List(List(List(Int)))) -> List(List(List(Int))) = transpose_rows(a, 0, length(a))
 
   ## Worker for `transpose/1`; `k` is the matrix order.
-  local fn transpose_rows(a: List(List(List(Int))), j: Int, k: Int) -> List(List(List(Int))) =
-    pickup
-      j >= k -> []
-      else   -> [transpose_col(a, j, 0) | transpose_rows(a, j + 1, k)]
+  local fn transpose_rows(a: List(List(List(Int))), j: Int, k: Int) -> List(List(List(Int))) = pickup
+    j >= k -> []
+    else   -> [transpose_col(a, j, 0) | transpose_rows(a, j + 1, k)]
 
   ## Column `j` of `a`, read as a row.
-  local fn transpose_col(a: List(List(List(Int))), j: Int, i: Int) -> List(List(Int)) =
-    pickup
-      i >= length(a) -> []
-      else ->
-        let row = nth(a, i, [])
-        [nth(row, j, zero_poly()) | transpose_col(a, j, i + 1)]
+  local fn transpose_col(a: List(List(List(Int))), j: Int, i: Int) -> List(List(Int)) = pickup
+    i >= length(a) ->
+      []
+    else ->
+      let row = nth(a, i, [])
+      [nth(row, j, zero_poly()) | transpose_col(a, j, i + 1)]
 
   # -- Byte encoding of vectors ----------------------------------------------
-
   ## `ByteEncode_12` every polynomial of a vector and concatenate.
   fn encode_vector12(v: List(List(Int))) -> Binary = cat_all(encode_each12(v))
 
   ## Worker for `encode_vector12/1`.
-  local fn encode_each12(v: List(List(Int))) -> List(Binary) =
-    match v
-      [] -> []
-      [p | rest] -> [encode12(p) | encode_each12(rest)]
+  local fn encode_each12(v: List(List(Int))) -> List(Binary) = match v
+    []         -> []
+    [p | rest] -> [encode12(p) | encode_each12(rest)]
 
   ## `ByteDecode_12` a `k`-polynomial vector out of `b`.
-  fn decode_vector12(b: Binary, k: Int) -> List(List(Int)) =
-    decode_vector12_from(b, k, 0)
+  fn decode_vector12(b: Binary, k: Int) -> List(List(Int)) = decode_vector12_from(b, k, 0)
 
   ## Worker for `decode_vector12/2`; each polynomial is 384 bytes.
-  local fn decode_vector12_from(b: Binary, k: Int, i: Int) -> List(List(Int)) =
-    pickup
-      i >= k -> []
-      else   -> [decode12(slice(b, 384 * i, 384)) | decode_vector12_from(b, k, i + 1)]
+  local fn decode_vector12_from(b: Binary, k: Int, i: Int) -> List(List(Int)) = pickup
+    i >= k -> []
+    else   -> [decode12(slice(b, 384 * i, 384)) | decode_vector12_from(b, k, i + 1)]
 
   ## Compress by `d` bits, `ByteEncode_d`, and concatenate a vector.
-  fn encode_vector_compressed(v: List(List(Int)), d: Int) -> Binary =
-    cat_all(encode_each_compressed(v, d))
+  fn encode_vector_compressed(v: List(List(Int)), d: Int) -> Binary = cat_all(encode_each_compressed(v, d))
 
   ## Worker for `encode_vector_compressed/2`.
-  local fn encode_each_compressed(v: List(List(Int)), d: Int) -> List(Binary) =
-    match v
-      [] -> []
-      [p | rest] -> [byte_encode(compress_poly(p, d), d) | encode_each_compressed(rest, d)]
+  local fn encode_each_compressed(v: List(List(Int)), d: Int) -> List(Binary) = match v
+    []         -> []
+    [p | rest] -> [byte_encode(compress_poly(p, d), d) | encode_each_compressed(rest, d)]
 
   ## Inverse of `encode_vector_compressed/2`.
-  fn decode_vector_compressed(b: Binary, k: Int, d: Int) -> List(List(Int)) =
-    decode_vector_compressed_from(b, k, d, 0)
+  fn decode_vector_compressed(b: Binary, k: Int, d: Int) -> List(List(Int)) = decode_vector_compressed_from(b, k, d, 0)
 
   ## Worker for `decode_vector_compressed/3`; each polynomial is
   ## `256 * d / 8` bytes.
-  local fn decode_vector_compressed_from(b: Binary, k: Int, d: Int, i: Int) -> List(List(Int)) =
-    pickup
-      i >= k -> []
-      else ->
-        let len = byte_length(d)
-        let p = decompress_poly(byte_decode(slice(b, len * i, len), d), d)
-        [p | decode_vector_compressed_from(b, k, d, i + 1)]
+  local fn decode_vector_compressed_from(b: Binary, k: Int, d: Int, i: Int) -> List(List(Int)) = pickup
+    i >= k ->
+      []
+    else ->
+      let len = byte_length(d)
+      let p = decompress_poly(byte_decode(slice(b, len * i, len), d), d)
+      [p | decode_vector_compressed_from(b, k, d, i + 1)]
 
   # -- K-PKE.KeyGen (Algorithm 13) -------------------------------------------
-
   ## `K-PKE.KeyGen(d)`: derive `(ek, dk)` from a 32-byte seed `d`.
   ##
   ## Returns `%[ek, dk]` where `ek` is `384*k + 32` bytes and `dk` is
@@ -243,7 +213,6 @@ mod MlKem.Kpke
     %[ek, dk]
 
   # -- K-PKE.Encrypt (Algorithm 14) ------------------------------------------
-
   ## `K-PKE.Encrypt(ek, m, r)`: encrypt the 32-byte message `m` under `ek`
   ## with randomness `r`.
   ##
@@ -272,7 +241,6 @@ mod MlKem.Kpke
     cat(c1, c2)
 
   # -- K-PKE.Decrypt (Algorithm 15) ------------------------------------------
-
   ## `K-PKE.Decrypt(dk, c)`: recover the 32-byte message from ciphertext `c`.
   fn decrypt(dk: Binary, c: Binary, p: Params) -> Binary =
     let s_hat = decode_vector12(dk, p.k)

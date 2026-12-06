@@ -6,9 +6,13 @@ mod MlKem.Demo
   ## IND-CCA2 secure.
 
   use Std.Io
+
   use Std.List
+
   use MlKem.Bits
+
   use MlKem
+
   use MlKem.Vectors
 
   ## Entry point for `cure run lib/demo.cure`.
@@ -65,19 +69,17 @@ mod MlKem.Demo
   fn z_seed() -> Binary = pack(seed_bytes(2, 0))
 
   ## Deterministic seed bytes: (s * 7 + i * 13) mod 256.
-  local fn seed_bytes(s: Int, i: Int) -> List(Int) =
-    pickup
-      i >= 32 -> []
-      else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
+  local fn seed_bytes(s: Int, i: Int) -> List(Int) = pickup
+    i >= 32 -> []
+    else    -> [mask(s * 7 + i * 13, 8) | seed_bytes(s, i + 1)]
 
   ## Lowercase hex of the first 16 bytes of `b`, then an ellipsis.
   fn hex(b: Binary) -> String = hex_bytes(take(to_bytes(b), 16)) <> "..."
 
   ## Hex of a byte list.
-  local fn hex_bytes(xs: List(Int)) -> String =
-    match xs
-      [] -> ""
-      [x | rest] -> hex_byte(x) <> hex_bytes(rest)
+  local fn hex_bytes(xs: List(Int)) -> String = match xs
+    []         -> ""
+    [x | rest] -> hex_byte(x) <> hex_bytes(rest)
 
   ## Two lowercase hex digits for one byte.
   local fn hex_byte(x: Int) -> String =
@@ -86,30 +88,28 @@ mod MlKem.Demo
     hex_digit(hi) <> hex_digit(lo)
 
   ## One lowercase hex digit.
-  local fn hex_digit(d: Int) -> String =
-    pickup
-      d == 0 -> "0"
-      d == 1 -> "1"
-      d == 2 -> "2"
-      d == 3 -> "3"
-      d == 4 -> "4"
-      d == 5 -> "5"
-      d == 6 -> "6"
-      d == 7 -> "7"
-      d == 8 -> "8"
-      d == 9 -> "9"
-      d == 10 -> "a"
-      d == 11 -> "b"
-      d == 12 -> "c"
-      d == 13 -> "d"
-      d == 14 -> "e"
-      else -> "f"
+  local fn hex_digit(d: Int) -> String = pickup
+    d == 0  -> "0"
+    d == 1  -> "1"
+    d == 2  -> "2"
+    d == 3  -> "3"
+    d == 4  -> "4"
+    d == 5  -> "5"
+    d == 6  -> "6"
+    d == 7  -> "7"
+    d == 8  -> "8"
+    d == 9  -> "9"
+    d == 10 -> "a"
+    d == 11 -> "b"
+    d == 12 -> "c"
+    d == 13 -> "d"
+    d == 14 -> "e"
+    else    -> "f"
 
   ## `true`/`false` as text.
-  fn show_bool(b: Bool) -> String =
-    pickup
-      b -> "ok"
-      else -> "FAILED"
+  fn show_bool(b: Bool) -> String = pickup
+    b    -> "ok"
+    else -> "FAILED"
 
   ## Right-align `n` in a field of `width` characters.
   fn pad_int(n: Int, width: Int) -> String =
@@ -121,7 +121,6 @@ mod MlKem.Demo
   local fn length_of_text(s: String) -> Int = length(Std.String.characters(s))
 
   ## `n` spaces.
-  local fn spaces(n: Int) -> String =
-    pickup
-      n <= 0 -> ""
-      else   -> " " <> spaces(n - 1)
+  local fn spaces(n: Int) -> String = pickup
+    n <= 0 -> ""
+    else   -> " " <> spaces(n - 1)

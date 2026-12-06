@@ -1,0 +1,132 @@
+mod MlKem.NttFuelTest
+  ## Test-only references retain the former of_int calls and inline arithmetic.
+  ## They do not call the new shared index or single-step functions.
+  ## They are runtime equivalence checks, not proofs about the opaque FFI.
+
+  use Std.Test
+
+  use Std.List
+
+  use Std.Nat
+
+  use MlKem.ModQ
+
+  use MlKem.Ntt
+
+  use MlKem.NttStages
+
+  use MlKem.NttRoots
+
+  fn test_stage_fuel_tables_agree_with_legacy_conversion() -> Unit = Std.Test.assert(fuels_agree(levels()))
+
+  fn test_forward_stage_legacy_short_inputs() -> Unit = Std.Test.assert(forward_cases(levels(), short_inputs(), root_table_snapshot()))
+
+  fn test_inverse_stage_legacy_short_inputs() -> Unit = Std.Test.assert(inverse_cases(levels(), short_inputs(), root_table_snapshot()))
+
+  fn test_forward_stage_legacy_exact_and_oversized_inputs() -> Unit = Std.Test.assert(forward_cases(levels(), full_inputs(), root_table_snapshot()))
+
+  fn test_inverse_stage_legacy_exact_and_oversized_inputs() -> Unit = Std.Test.assert(inverse_cases(levels(), full_inputs(), root_table_snapshot()))
+
+  fn test_forward_stage_legacy_empty_roots() -> Unit = Std.Test.assert(forward_cases(levels(), append(short_inputs(), full_inputs()), []))
+
+  fn test_inverse_stage_legacy_empty_roots() -> Unit = Std.Test.assert(inverse_cases(levels(), append(short_inputs(), full_inputs()), []))
+
+  fn test_stage_legacy_short_roots() -> Unit =
+    let inputs = append(short_inputs(), full_inputs())
+    Std.Test.assert(forward_cases(levels(), inputs, [17]) and inverse_cases(levels(), inputs, [17]))
+
+  fn test_done_stage_is_identity_for_all_input_shapes() -> Unit = Std.Test.assert(done_cases(append(short_inputs(), full_inputs())))
+
+  fn test_forward_single_step_legacy_malformed_indices() -> Unit =
+    let f = [3328, 1, 17]
+    Std.Test.assert(ntt_butterfly_step(f, 17, -1, 0, 2) == legacy_forward_butterflies(f, 17, -1, 0, 2, S(Z())) and ntt_butterfly_step(f, 17, 3, 0, 2) == legacy_forward_butterflies(f, 17, 3, 0, 2, S(Z())) and ntt_butterfly_step(f, 17, 0, 0, 0) == legacy_forward_butterflies(f, 17, 0, 0, 0, S(Z())) and ntt_butterfly_step(f, 17, 0, 0, -1) == legacy_forward_butterflies(f, 17, 0, 0, -1, S(Z())))
+
+  fn test_inverse_single_step_legacy_malformed_indices() -> Unit =
+    let f = [3328, 1, 17]
+    Std.Test.assert(inv_ntt_butterfly_step(f, 17, -1, 0, 2) == legacy_inverse_butterflies(f, 17, -1, 0, 2, S(Z())) and inv_ntt_butterfly_step(f, 17, 3, 0, 2) == legacy_inverse_butterflies(f, 17, 3, 0, 2, S(Z())) and inv_ntt_butterfly_step(f, 17, 0, 0, 0) == legacy_inverse_butterflies(f, 17, 0, 0, 0, S(Z())) and inv_ntt_butterfly_step(f, 17, 0, 0, -1) == legacy_inverse_butterflies(f, 17, 0, 0, -1, S(Z())))
+
+  local fn levels() -> List(Level) = [Done(), L2(Done()), L4(Done()), L8(Done()), L16(Done()), L32(Done()), L64(Done()), L128(Done())]
+
+  local fn short_inputs() -> List(List(Int)) = [[], [3328], [0, 1], coefficients(0, of_int(255))]
+
+  local fn full_inputs() -> List(List(Int)) = [coefficients(0, nat256()), coefficients(0, S(nat256()))]
+
+  @total true
+  local fn coefficients(index: Int, remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [mod_q(index * index + 17 * index + 31) | coefficients(index + 1, rest)]
+
+  local fn fuels_agree(ls: List(Level)) -> Bool = match ls
+    [] ->
+      true
+    [l | rest] ->
+      blocks_nat(l) == of_int(blocks(l)) and (done?(l) or len_nat(l) == of_int(len(l))) and fuels_agree(rest)
+
+  local fn legacy_forward(f: List(Int), zs: List(Int), l: Level) -> List(Int) = legacy_forward_pass(f, zs, len(l), of_int(len(l)), forward_k(l), 0, of_int(blocks(l)))
+
+  local fn legacy_inverse(f: List(Int), zs: List(Int), l: Level) -> List(Int) = legacy_inverse_pass(f, zs, len(l), of_int(len(l)), inverse_k(l), 0, of_int(blocks(l)))
+
+  @total true
+  local fn legacy_forward_pass(f: List(Int), zs: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat) -> List(Int) = match remaining
+    Z() ->
+      f
+    S(rest) ->
+      let z = nth(zs, k, 1)
+      let next_f = legacy_forward_butterflies(f, z, start, 0, width, steps)
+      legacy_forward_pass(next_f, zs, width, steps, k + 1, start + 2 * width, rest)
+
+  @total true
+  local fn legacy_forward_butterflies(f: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat) -> List(Int) = match remaining
+    Z() ->
+      f
+    S(rest) ->
+      let i = start + j
+      let a = nth(f, i, 0)
+      let b = nth(f, i + width, 0)
+      let t = mul(z, b)
+      let f2 = set_at_int(f, i + width, sub(a, t))
+      legacy_forward_butterflies(set_at_int(f2, i, add(a, t)), z, start, j + 1, width, rest)
+
+  @total true
+  local fn legacy_inverse_pass(f: List(Int), zs: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat) -> List(Int) = match remaining
+    Z() ->
+      f
+    S(rest) ->
+      let z = nth(zs, k, 1)
+      let next_f = legacy_inverse_butterflies(f, z, start, 0, width, steps)
+      legacy_inverse_pass(next_f, zs, width, steps, k - 1, start + 2 * width, rest)
+
+  @total true
+  local fn legacy_inverse_butterflies(f: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat) -> List(Int) = match remaining
+    Z() ->
+      f
+    S(rest) ->
+      let i = start + j
+      let a = nth(f, i, 0)
+      let b = nth(f, i + width, 0)
+      let s = add(a, b)
+      let t = mul(z, sub(b, a))
+      let f2 = set_at_int(f, i, s)
+      legacy_inverse_butterflies(set_at_int(f2, i + width, t), z, start, j + 1, width, rest)
+
+  local fn forward_cases(ls: List(Level), inputs: List(List(Int)), zs: List(Int)) -> Bool = match ls
+    []         -> true
+    [l | rest] -> forward_row(l, inputs, zs) and forward_cases(rest, inputs, zs)
+
+  local fn forward_row(l: Level, inputs: List(List(Int)), zs: List(Int)) -> Bool = match inputs
+    []         -> true
+    [f | rest] -> ntt_stage(f, zs, l) == legacy_forward(f, zs, l) and forward_row(l, rest, zs)
+
+  local fn inverse_cases(ls: List(Level), inputs: List(List(Int)), zs: List(Int)) -> Bool = match ls
+    []         -> true
+    [l | rest] -> inverse_row(l, inputs, zs) and inverse_cases(rest, inputs, zs)
+
+  local fn inverse_row(l: Level, inputs: List(List(Int)), zs: List(Int)) -> Bool = match inputs
+    []         -> true
+    [f | rest] -> inv_ntt_stage(f, zs, l) == legacy_inverse(f, zs, l) and inverse_row(l, rest, zs)
+
+  local fn done_cases(inputs: List(List(Int))) -> Bool = match inputs
+    [] ->
+      true
+    [f | rest] ->
+      ntt_stage(f, [], Done()) == f and inv_ntt_stage(f, [], Done()) == f and done_cases(rest)

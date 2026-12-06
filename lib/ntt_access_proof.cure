@@ -1,0 +1,191 @@
+proof MlKem.NttAccessProof
+  ## Conditional NTT access invariants, checked through actual runtime states.
+  ##
+  ## Public transform theorems require a checked 256-coefficient length proof.
+  ## Generic stage/schedule theorems additionally require 128 root entries.
+  ## No premise is inferred from a runtime test or a reflection token.
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Nat
+
+  use Std.Equivalent
+
+  use MlKem.NttStages
+
+  use MlKem.NttIndices
+
+  use MlKem.Ntt
+
+  use MlKem.NttProof
+
+  use MlKem.ModQ
+
+  use MlKem.NttAccess
+
+  fn forward_counters_bounded(l: Level) -> Equivalent(Bool, forward_stage_counter_bounds(l), True()) = match l
+    Done    -> reflexive(True())
+    L2(_)   -> reflexive(True())
+    L4(_)   -> reflexive(True())
+    L8(_)   -> reflexive(True())
+    L16(_)  -> reflexive(True())
+    L32(_)  -> reflexive(True())
+    L64(_)  -> reflexive(True())
+    L128(_) -> reflexive(True())
+
+  fn inverse_counters_bounded(l: Level) -> Equivalent(Bool, inverse_stage_counter_bounds(l), True()) = match l
+    Done    -> reflexive(True())
+    L2(_)   -> reflexive(True())
+    L4(_)   -> reflexive(True())
+    L8(_)   -> reflexive(True())
+    L16(_)  -> reflexive(True())
+    L32(_)  -> reflexive(True())
+    L64(_)  -> reflexive(True())
+    L128(_) -> reflexive(True())
+
+  fn and_true(left: Bool, right: Bool, lp: Equivalent(Bool, left, True()), rp: Equivalent(Bool, right, True())) -> Equivalent(Bool, left and right, True()) = match lp
+    reflexive() -> rp
+
+  fn and_left_true(left: Bool, right: Bool, both: Equivalent(Bool, left and right, True())) -> Equivalent(Bool, left, True()) = match left
+    True()  -> reflexive(True())
+    False() -> match both
+
+  fn and_right_true(left: Bool, right: Bool, both: Equivalent(Bool, left and right, True())) -> Equivalent(Bool, right, True()) = match left
+    True()  -> both
+    False() -> match both
+
+  fn same_nat_reflexive(n: Nat) -> Equivalent(Bool, same_nat(n, n), True()) = match n
+    Z()     -> reflexive(True())
+    S(rest) -> same_nat_reflexive(rest)
+
+  fn shape_from_length(f: List(Int), size: Nat, shape: Equivalent(Nat, list_nat_len(f), size)) -> Equivalent(Bool, list_has_length(f, size), True()) = trans(cong(fn(n) -> same_nat(n, size), shape), same_nat_reflexive(size))
+
+  ## Checked functional formulas use only the two shared indices, in update order.
+  fn forward_step_formula(f: List(Int), z: Int, start: Int, j: Int, width: Int) -> Equivalent(List(Int), ntt_butterfly_step(f, z, start, j, width), set_at_int(set_at_int(f, butterfly_hi(start, j, width), MlKem.ModQ.sub(nth(f, butterfly_lo(start, j), 0), MlKem.ModQ.mul(z, nth(f, butterfly_hi(start, j, width), 0)))), butterfly_lo(start, j), MlKem.ModQ.add(nth(f, butterfly_lo(start, j), 0), MlKem.ModQ.mul(z, nth(f, butterfly_hi(start, j, width), 0))))) = reflexive(ntt_butterfly_step(f, z, start, j, width))
+
+  fn inverse_step_formula(f: List(Int), z: Int, start: Int, j: Int, width: Int) -> Equivalent(List(Int), inv_ntt_butterfly_step(f, z, start, j, width), set_at_int(set_at_int(f, butterfly_lo(start, j), MlKem.ModQ.add(nth(f, butterfly_lo(start, j), 0), nth(f, butterfly_hi(start, j, width), 0))), butterfly_hi(start, j, width), MlKem.ModQ.mul(z, MlKem.ModQ.sub(nth(f, butterfly_hi(start, j, width), 0), nth(f, butterfly_lo(start, j), 0))))) = reflexive(inv_ntt_butterfly_step(f, z, start, j, width))
+
+  fn forward_step_length(f: List(Int), z: Int, start: Int, j: Int, width: Int) -> Equivalent(Nat, list_nat_len(ntt_butterfly_step(f, z, start, j, width)), list_nat_len(f)) = ntt_butterflies_length(f, z, start, j, width, S(Z()))
+
+  fn inverse_step_length(f: List(Int), z: Int, start: Int, j: Int, width: Int) -> Equivalent(Nat, list_nat_len(inv_ntt_butterfly_step(f, z, start, j, width)), list_nat_len(f)) = inv_ntt_butterflies_length(f, z, start, j, width, S(Z()))
+
+  fn forward_worker_step(f: List(Int), z: Int, start: Int, j: Int, width: Int, rest: Nat) -> Equivalent(List(Int), ntt_butterflies(f, z, start, j, width, S(rest)), ntt_butterflies(ntt_butterfly_step(f, z, start, j, width), z, start, butterfly_next_j(j), width, rest)) = ntt_butterflies.S(rest, f, z, start, j, width)
+
+  fn inverse_worker_step(f: List(Int), z: Int, start: Int, j: Int, width: Int, rest: Nat) -> Equivalent(List(Int), inv_ntt_butterflies(f, z, start, j, width, S(rest)), inv_ntt_butterflies(inv_ntt_butterfly_step(f, z, start, j, width), z, start, butterfly_next_j(j), width, rest)) = inv_ntt_butterflies.S(rest, f, z, start, j, width)
+
+  fn butterfly_access_step(f: List(Int), pair: Bool, tail: Bool, shape: Equivalent(Nat, list_nat_len(f), nat256()), current: Equivalent(Bool, pair, True()), next: Equivalent(Bool, tail, True())) -> Equivalent(Bool, list_has_length(f, nat256()) and (pair and tail), True()) = and_true(list_has_length(f, nat256()), pair and tail, shape_from_length(f, nat256(), shape), and_true(pair, tail, current, next))
+
+  fn forward_butterfly_accesses_bounded(f: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat, shape: Equivalent(Nat, list_nat_len(f), nat256()), bounds: Equivalent(Bool, butterfly_counter_bounds(start, j, width, remaining), True())) -> Equivalent(Bool, forward_butterfly_accesses_ok(f, z, start, j, width, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let pair = butterfly_pair_in_bounds(start, j, width)
+      let tail_bounds = butterfly_counter_bounds(start, butterfly_next_j(j), width, rest)
+      let next_f = ntt_butterfly_step(f, z, start, j, width)
+      let tail = forward_butterfly_accesses_ok(next_f, z, start, butterfly_next_j(j), width, rest)
+      let current = and_left_true(pair, tail_bounds, bounds)
+      let next_shape = trans(forward_step_length(f, z, start, j, width), shape)
+      let next_bounds = and_right_true(pair, tail_bounds, bounds)
+      let next = forward_butterfly_accesses_bounded(next_f, z, start, butterfly_next_j(j), width, rest, next_shape, next_bounds)
+      butterfly_access_step(f, pair, tail, shape, current, next)
+
+  fn inverse_butterfly_accesses_bounded(f: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat, shape: Equivalent(Nat, list_nat_len(f), nat256()), bounds: Equivalent(Bool, butterfly_counter_bounds(start, j, width, remaining), True())) -> Equivalent(Bool, inverse_butterfly_accesses_ok(f, z, start, j, width, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let pair = butterfly_pair_in_bounds(start, j, width)
+      let tail_bounds = butterfly_counter_bounds(start, butterfly_next_j(j), width, rest)
+      let next_f = inv_ntt_butterfly_step(f, z, start, j, width)
+      let tail = inverse_butterfly_accesses_ok(next_f, z, start, butterfly_next_j(j), width, rest)
+      let current = and_left_true(pair, tail_bounds, bounds)
+      let next_shape = trans(inverse_step_length(f, z, start, j, width), shape)
+      let next_bounds = and_right_true(pair, tail_bounds, bounds)
+      let next = inverse_butterfly_accesses_bounded(next_f, z, start, butterfly_next_j(j), width, rest, next_shape, next_bounds)
+      butterfly_access_step(f, pair, tail, shape, current, next)
+
+  fn pass_access_step(zs: List(Int), root: Bool, butterflies: Bool, tail: Bool, shape: Equivalent(Nat, list_nat_len(zs), nat128()), current: Equivalent(Bool, root, True()), inner: Equivalent(Bool, butterflies, True()), next: Equivalent(Bool, tail, True())) -> Equivalent(Bool, list_has_length(zs, nat128()) and (root and (butterflies and tail)), True()) = and_true(list_has_length(zs, nat128()), root and (butterflies and tail), shape_from_length(zs, nat128(), shape), and_true(root, butterflies and tail, current, and_true(butterflies, tail, inner, next)))
+
+  fn forward_pass_step(f: List(Int), zs: List(Int), width: Int, steps: Nat, k: Int, start: Int, rest: Nat) -> Equivalent(List(Int), ntt_pass(f, zs, width, steps, k, start, S(rest)), ntt_pass(ntt_butterflies(f, zeta_at(zs, k), start, 0, width, steps), zs, width, steps, forward_next_k(k), block_next_start(start, width), rest)) = ntt_pass.S(rest, f, zs, width, steps, k, start)
+
+  fn inverse_pass_step(f: List(Int), zs: List(Int), width: Int, steps: Nat, k: Int, start: Int, rest: Nat) -> Equivalent(List(Int), inv_ntt_pass(f, zs, width, steps, k, start, S(rest)), inv_ntt_pass(inv_ntt_butterflies(f, zeta_at(zs, k), start, 0, width, steps), zs, width, steps, inverse_next_k(k), block_next_start(start, width), rest)) = inv_ntt_pass.S(rest, f, zs, width, steps, k, start)
+
+  fn forward_pass_accesses_bounded(f: List(Int), zs: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat, shape: Equivalent(Nat, list_nat_len(f), nat256()), roots: Equivalent(Nat, list_nat_len(zs), nat128()), bounds: Equivalent(Bool, forward_pass_counter_bounds(width, steps, k, start, remaining), True())) -> Equivalent(Bool, forward_pass_accesses_ok(f, zs, width, steps, k, start, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let root = root_index_in_bounds(k)
+      let butterflies = butterfly_counter_bounds(start, 0, width, steps)
+      let tail_bounds = forward_pass_counter_bounds(width, steps, forward_next_k(k), block_next_start(start, width), rest)
+      let inner_bounds = and_right_true(root, butterflies and tail_bounds, bounds)
+      let current = and_left_true(root, butterflies and tail_bounds, bounds)
+      let z = zeta_at(zs, k)
+      let next_f = ntt_butterflies(f, z, start, 0, width, steps)
+      let inner_trace = forward_butterfly_accesses_ok(f, z, start, 0, width, steps)
+      let tail = forward_pass_accesses_ok(next_f, zs, width, steps, forward_next_k(k), block_next_start(start, width), rest)
+      let inner = forward_butterfly_accesses_bounded(f, z, start, 0, width, steps, shape, and_left_true(butterflies, tail_bounds, inner_bounds))
+      let next_shape = trans(ntt_butterflies_length(f, z, start, 0, width, steps), shape)
+      let next = forward_pass_accesses_bounded(next_f, zs, width, steps, forward_next_k(k), block_next_start(start, width), rest, next_shape, roots, and_right_true(butterflies, tail_bounds, inner_bounds))
+      pass_access_step(zs, root, inner_trace, tail, roots, current, inner, next)
+
+  fn inverse_pass_accesses_bounded(f: List(Int), zs: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat, shape: Equivalent(Nat, list_nat_len(f), nat256()), roots: Equivalent(Nat, list_nat_len(zs), nat128()), bounds: Equivalent(Bool, inverse_pass_counter_bounds(width, steps, k, start, remaining), True())) -> Equivalent(Bool, inverse_pass_accesses_ok(f, zs, width, steps, k, start, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let root = root_index_in_bounds(k)
+      let butterflies = butterfly_counter_bounds(start, 0, width, steps)
+      let tail_bounds = inverse_pass_counter_bounds(width, steps, inverse_next_k(k), block_next_start(start, width), rest)
+      let inner_bounds = and_right_true(root, butterflies and tail_bounds, bounds)
+      let current = and_left_true(root, butterflies and tail_bounds, bounds)
+      let z = zeta_at(zs, k)
+      let next_f = inv_ntt_butterflies(f, z, start, 0, width, steps)
+      let inner_trace = inverse_butterfly_accesses_ok(f, z, start, 0, width, steps)
+      let tail = inverse_pass_accesses_ok(next_f, zs, width, steps, inverse_next_k(k), block_next_start(start, width), rest)
+      let inner = inverse_butterfly_accesses_bounded(f, z, start, 0, width, steps, shape, and_left_true(butterflies, tail_bounds, inner_bounds))
+      let next_shape = trans(inv_ntt_butterflies_length(f, z, start, 0, width, steps), shape)
+      let next = inverse_pass_accesses_bounded(next_f, zs, width, steps, inverse_next_k(k), block_next_start(start, width), rest, next_shape, roots, and_right_true(butterflies, tail_bounds, inner_bounds))
+      pass_access_step(zs, root, inner_trace, tail, roots, current, inner, next)
+
+  fn forward_stage_accesses_bounded(f: List(Int), zs: List(Int), l: Level, shape: Equivalent(Nat, list_nat_len(f), nat256()), roots: Equivalent(Nat, list_nat_len(zs), nat128())) -> Equivalent(Bool, forward_stage_accesses_ok(f, zs, l), True()) = forward_pass_accesses_bounded(f, zs, len(l), len_nat(l), forward_k(l), 0, blocks_nat(l), shape, roots, forward_counters_bounded(l))
+
+  fn inverse_stage_accesses_bounded(f: List(Int), zs: List(Int), l: Level, shape: Equivalent(Nat, list_nat_len(f), nat256()), roots: Equivalent(Nat, list_nat_len(zs), nat128())) -> Equivalent(Bool, inverse_stage_accesses_ok(f, zs, l), True()) = inverse_pass_accesses_bounded(f, zs, len(l), len_nat(l), inverse_k(l), 0, blocks_nat(l), shape, roots, inverse_counters_bounded(l))
+
+  fn forward_schedule_accesses_bounded(f: List(Int), zs: List(Int), l: Level, shape: Equivalent(Nat, list_nat_len(f), nat256()), roots: Equivalent(Nat, list_nat_len(zs), nat128())) -> Equivalent(Bool, forward_schedule_accesses_ok(f, zs, l), True()) = match l
+    Done ->
+      reflexive(True())
+    L2(rest) ->
+      and_true(forward_stage_accesses_ok(f, zs, L2(rest)), forward_schedule_accesses_ok(ntt_stage(f, zs, L2(rest)), zs, rest), forward_stage_accesses_bounded(f, zs, L2(rest), shape, roots), forward_schedule_accesses_bounded(ntt_stage(f, zs, L2(rest)), zs, rest, trans(ntt_stage_length(f, zs, L2(rest)), shape), roots))
+    L4(rest) ->
+      and_true(forward_stage_accesses_ok(f, zs, L4(rest)), forward_schedule_accesses_ok(ntt_stage(f, zs, L4(rest)), zs, rest), forward_stage_accesses_bounded(f, zs, L4(rest), shape, roots), forward_schedule_accesses_bounded(ntt_stage(f, zs, L4(rest)), zs, rest, trans(ntt_stage_length(f, zs, L4(rest)), shape), roots))
+    L8(rest) ->
+      and_true(forward_stage_accesses_ok(f, zs, L8(rest)), forward_schedule_accesses_ok(ntt_stage(f, zs, L8(rest)), zs, rest), forward_stage_accesses_bounded(f, zs, L8(rest), shape, roots), forward_schedule_accesses_bounded(ntt_stage(f, zs, L8(rest)), zs, rest, trans(ntt_stage_length(f, zs, L8(rest)), shape), roots))
+    L16(rest) ->
+      and_true(forward_stage_accesses_ok(f, zs, L16(rest)), forward_schedule_accesses_ok(ntt_stage(f, zs, L16(rest)), zs, rest), forward_stage_accesses_bounded(f, zs, L16(rest), shape, roots), forward_schedule_accesses_bounded(ntt_stage(f, zs, L16(rest)), zs, rest, trans(ntt_stage_length(f, zs, L16(rest)), shape), roots))
+    L32(rest) ->
+      and_true(forward_stage_accesses_ok(f, zs, L32(rest)), forward_schedule_accesses_ok(ntt_stage(f, zs, L32(rest)), zs, rest), forward_stage_accesses_bounded(f, zs, L32(rest), shape, roots), forward_schedule_accesses_bounded(ntt_stage(f, zs, L32(rest)), zs, rest, trans(ntt_stage_length(f, zs, L32(rest)), shape), roots))
+    L64(rest) ->
+      and_true(forward_stage_accesses_ok(f, zs, L64(rest)), forward_schedule_accesses_ok(ntt_stage(f, zs, L64(rest)), zs, rest), forward_stage_accesses_bounded(f, zs, L64(rest), shape, roots), forward_schedule_accesses_bounded(ntt_stage(f, zs, L64(rest)), zs, rest, trans(ntt_stage_length(f, zs, L64(rest)), shape), roots))
+    L128(rest) ->
+      and_true(forward_stage_accesses_ok(f, zs, L128(rest)), forward_schedule_accesses_ok(ntt_stage(f, zs, L128(rest)), zs, rest), forward_stage_accesses_bounded(f, zs, L128(rest), shape, roots), forward_schedule_accesses_bounded(ntt_stage(f, zs, L128(rest)), zs, rest, trans(ntt_stage_length(f, zs, L128(rest)), shape), roots))
+
+  fn inverse_schedule_accesses_bounded(f: List(Int), zs: List(Int), l: Level, shape: Equivalent(Nat, list_nat_len(f), nat256()), roots: Equivalent(Nat, list_nat_len(zs), nat128())) -> Equivalent(Bool, inverse_schedule_accesses_ok(f, zs, l), True()) = match l
+    Done ->
+      reflexive(True())
+    L2(rest) ->
+      and_true(inverse_stage_accesses_ok(f, zs, L2(rest)), inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L2(rest)), zs, rest), inverse_stage_accesses_bounded(f, zs, L2(rest), shape, roots), inverse_schedule_accesses_bounded(inv_ntt_stage(f, zs, L2(rest)), zs, rest, trans(inv_ntt_stage_length(f, zs, L2(rest)), shape), roots))
+    L4(rest) ->
+      and_true(inverse_stage_accesses_ok(f, zs, L4(rest)), inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L4(rest)), zs, rest), inverse_stage_accesses_bounded(f, zs, L4(rest), shape, roots), inverse_schedule_accesses_bounded(inv_ntt_stage(f, zs, L4(rest)), zs, rest, trans(inv_ntt_stage_length(f, zs, L4(rest)), shape), roots))
+    L8(rest) ->
+      and_true(inverse_stage_accesses_ok(f, zs, L8(rest)), inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L8(rest)), zs, rest), inverse_stage_accesses_bounded(f, zs, L8(rest), shape, roots), inverse_schedule_accesses_bounded(inv_ntt_stage(f, zs, L8(rest)), zs, rest, trans(inv_ntt_stage_length(f, zs, L8(rest)), shape), roots))
+    L16(rest) ->
+      and_true(inverse_stage_accesses_ok(f, zs, L16(rest)), inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L16(rest)), zs, rest), inverse_stage_accesses_bounded(f, zs, L16(rest), shape, roots), inverse_schedule_accesses_bounded(inv_ntt_stage(f, zs, L16(rest)), zs, rest, trans(inv_ntt_stage_length(f, zs, L16(rest)), shape), roots))
+    L32(rest) ->
+      and_true(inverse_stage_accesses_ok(f, zs, L32(rest)), inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L32(rest)), zs, rest), inverse_stage_accesses_bounded(f, zs, L32(rest), shape, roots), inverse_schedule_accesses_bounded(inv_ntt_stage(f, zs, L32(rest)), zs, rest, trans(inv_ntt_stage_length(f, zs, L32(rest)), shape), roots))
+    L64(rest) ->
+      and_true(inverse_stage_accesses_ok(f, zs, L64(rest)), inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L64(rest)), zs, rest), inverse_stage_accesses_bounded(f, zs, L64(rest), shape, roots), inverse_schedule_accesses_bounded(inv_ntt_stage(f, zs, L64(rest)), zs, rest, trans(inv_ntt_stage_length(f, zs, L64(rest)), shape), roots))
+    L128(rest) ->
+      and_true(inverse_stage_accesses_ok(f, zs, L128(rest)), inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L128(rest)), zs, rest), inverse_stage_accesses_bounded(f, zs, L128(rest), shape, roots), inverse_schedule_accesses_bounded(inv_ntt_stage(f, zs, L128(rest)), zs, rest, trans(inv_ntt_stage_length(f, zs, L128(rest)), shape), roots))
+
+  fn ntt_accesses_bounded(f: List(Int), shape: Equivalent(Nat, list_nat_len(f), nat256())) -> Equivalent(Bool, ntt_accesses_ok(f), True()) = forward_schedule_accesses_bounded(f, zetas(), forward(), shape, zetas_length())
+
+  fn inv_ntt_accesses_bounded(f: List(Int), shape: Equivalent(Nat, list_nat_len(f), nat256())) -> Equivalent(Bool, inv_ntt_accesses_ok(f), True()) = inverse_schedule_accesses_bounded(f, zetas(), backward(), shape, zetas_length())

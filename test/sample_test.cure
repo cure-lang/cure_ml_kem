@@ -1,8 +1,12 @@
 mod MlKem.Sample.Test
   use Std.Test
+
   use Std.List
+
   use MlKem.Bits
+
   use MlKem.ModQ
+
   use MlKem.Sample
 
   ## "abc" as a byte string.
@@ -18,25 +22,19 @@ mod MlKem.Sample.Test
   fn test_j_length() -> Unit = Std.Test.assert_eq(size(j(abc())), 32)
 
   ## SHA3-256("abc") must match the published digest.
-  fn test_h_abc_vector() -> Unit =
-    Std.Test.assert_eq(to_bytes(h(abc())), sha3_256_abc())
+  fn test_h_abc_vector() -> Unit = Std.Test.assert_eq(to_bytes(h(abc())), sha3_256_abc())
 
   ## SHAKE128("abc", 4) = 5881092D.
-  fn test_shake128_abc() -> Unit =
-    Std.Test.assert_eq(to_bytes(shake128(abc(), 4)), [88, 129, 9, 45])
+  fn test_shake128_abc() -> Unit = Std.Test.assert_eq(to_bytes(shake128(abc(), 4)), [88, 129, 9, 45])
 
-  fn test_hash_deterministic() -> Unit =
-    Std.Test.assert_eq(to_bytes(h(abc())), to_bytes(h(abc())))
+  fn test_hash_deterministic() -> Unit = Std.Test.assert_eq(to_bytes(h(abc())), to_bytes(h(abc())))
 
-  fn test_prf_length_eta2() -> Unit =
-    Std.Test.assert_eq(size(prf(abc(), 0, 2)), 128)
+  fn test_prf_length_eta2() -> Unit = Std.Test.assert_eq(size(prf(abc(), 0, 2)), 128)
 
-  fn test_prf_length_eta3() -> Unit =
-    Std.Test.assert_eq(size(prf(abc(), 0, 3)), 192)
+  fn test_prf_length_eta3() -> Unit = Std.Test.assert_eq(size(prf(abc(), 0, 3)), 192)
 
   ## PRF separates domains: different `b` gives different output.
-  fn test_prf_domain_separation() -> Unit =
-    Std.Test.assert(to_bytes(prf(abc(), 0, 2)) != to_bytes(prf(abc(), 1, 2)))
+  fn test_prf_domain_separation() -> Unit = Std.Test.assert(to_bytes(prf(abc(), 0, 2)) != to_bytes(prf(abc(), 1, 2)))
 
   ## SampleNTT always yields 256 coefficients.
   fn test_sample_ntt_length() -> Unit =
@@ -68,5 +66,4 @@ mod MlKem.Sample.Test
     let p = sample_poly_cbd(pack([1, 2, 3, 4]), 0, 3)
     Std.Test.assert(all(p, fn(c) -> c <= 3 or c >= 3326))
 
-  fn test_cbd_length() -> Unit =
-    Std.Test.assert_eq(length(sample_poly_cbd(pack([1, 2]), 0, 2)), 256)
+  fn test_cbd_length() -> Unit = Std.Test.assert_eq(length(sample_poly_cbd(pack([1, 2]), 0, 2)), 256)

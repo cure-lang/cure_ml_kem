@@ -1,5 +1,6 @@
 mod MlKem.ModQ.Test
   use Std.Test
+
   use MlKem.ModQ
 
   fn test_q() -> Unit = Std.Test.assert_eq(q(), 3329)
@@ -38,7 +39,6 @@ mod MlKem.ModQ.Test
   fn test_decompress_1_one() -> Unit = Std.Test.assert_eq(decompress(1, 1), 1665)
 
   ## Round-trip: decompress(compress(x)) stays within q/2^d of x.
-  fn test_compress_10_roundtrip() -> Unit =
-    Std.Test.assert_eq(decompress(compress(1234, 10), 10), 1235)
+  fn test_compress_10_roundtrip() -> Unit = Std.Test.assert_eq(decompress(compress(1234, 10), 10), 1235)
 
   fn test_compress_4_range() -> Unit = Std.Test.assert(compress(3328, 4) < 16)

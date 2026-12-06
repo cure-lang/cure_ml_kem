@@ -22,8 +22,11 @@ mod MlKem.Poly
   ## ```
 
   use Std.List
+
   use MlKem.ModQ
+
   use MlKem.Bits
+
   use MlKem.Ntt
 
   ## The number of coefficients in a polynomial.
@@ -36,10 +39,9 @@ mod MlKem.Poly
   fn constant(value: Int) -> List(Int) = constant_from(mod_q(value), 0)
 
   ## Worker for `constant/1`.
-  local fn constant_from(v: Int, i: Int) -> List(Int) =
-    pickup
-      i >= 256 -> []
-      else     -> [v | constant_from(v, i + 1)]
+  local fn constant_from(v: Int, i: Int) -> List(Int) = pickup
+    i >= 256 -> []
+    else     -> [v | constant_from(v, i + 1)]
 
   ## The polynomial `x^i`.
   fn monomial(i: Int) -> List(Int) = set_at(zero(), i, 1)
@@ -54,23 +56,19 @@ mod MlKem.Poly
   fn in_range?(f: List(Int)) -> Bool = all(f, fn(c) -> c >= 0 and c < 3329)
 
   # -- Vector operations ------------------------------------------------------
-
   ## The zero vector of `k` polynomials.
   fn zero_vector(k: Int) -> List(List(Int)) = zero_vector_from(k, 0)
 
   ## Worker for `zero_vector/1`.
-  local fn zero_vector_from(k: Int, i: Int) -> List(List(Int)) =
-    pickup
-      i >= k -> []
-      else   -> [zero() | zero_vector_from(k, i + 1)]
+  local fn zero_vector_from(k: Int, i: Int) -> List(List(Int)) = pickup
+    i >= k -> []
+    else   -> [zero() | zero_vector_from(k, i + 1)]
 
   ## Coefficient-wise sum of two vectors of equal length.
-  fn vector_add(a: List(List(Int)), b: List(List(Int))) -> List(List(Int)) =
-    zip_with(a, b, fn(x) -> fn(y) -> poly_add(x, y))
+  fn vector_add(a: List(List(Int)), b: List(List(Int))) -> List(List(Int)) = zip_with(a, b, fn(x) -> fn(y) -> poly_add(x, y))
 
   ## Coefficient-wise difference of two vectors of equal length.
-  fn vector_sub(a: List(List(Int)), b: List(List(Int))) -> List(List(Int)) =
-    zip_with(a, b, fn(x) -> fn(y) -> poly_sub(x, y))
+  fn vector_sub(a: List(List(Int)), b: List(List(Int))) -> List(List(Int)) = zip_with(a, b, fn(x) -> fn(y) -> poly_sub(x, y))
 
   ## NTT every polynomial in a vector.
   fn vector_ntt(a: List(List(Int))) -> List(List(Int)) = map(a, fn(f) -> ntt(f))
@@ -79,32 +77,24 @@ mod MlKem.Poly
   fn vector_inv_ntt(a: List(List(Int))) -> List(List(Int)) = map(a, fn(f) -> inv_ntt(f))
 
   ## Scale every coefficient of every polynomial in a vector.
-  fn vector_scale(a: List(List(Int)), k: Int) -> List(List(Int)) =
-    map(a, fn(f) -> scale(f, k))
+  fn vector_scale(a: List(List(Int)), k: Int) -> List(List(Int)) = map(a, fn(f) -> scale(f, k))
 
   ## Inner product of two vectors of polynomials in `R_q`.
   ##
   ## `sum_i a_i * b_i`, using the NTT for each product. Both vectors must
   ## have the same length.
-  fn inner_product(a: List(List(Int)), b: List(List(Int))) -> List(Int) =
-    inner_product_from(a, b, 0, zero())
+  fn inner_product(a: List(List(Int)), b: List(List(Int))) -> List(Int) = inner_product_from(a, b, 0, zero())
 
   ## Worker for `inner_product/2`.
-  local fn inner_product_from(
-    a: List(List(Int)),
-    b: List(List(Int)),
-    i: Int,
-    acc: List(Int)
-  ) -> List(Int) =
-    pickup
-      i >= length(a) -> acc
-      else ->
-        let ai = nth(a, i, zero())
-        let bi = nth(b, i, zero())
-        inner_product_from(a, b, i + 1, poly_add(acc, poly_mul(ai, bi)))
+  local fn inner_product_from(a: List(List(Int)), b: List(List(Int)), i: Int, acc: List(Int)) -> List(Int) = pickup
+    i >= length(a) ->
+      acc
+    else ->
+      let ai = nth(a, i, zero())
+      let bi = nth(b, i, zero())
+      inner_product_from(a, b, i + 1, poly_add(acc, poly_mul(ai, bi)))
 
   # -- 12-bit encoding (Encode_12 / Decode_12) --------------------------------
-
   ## `Encode_12(f)`: pack 256 coefficients into 384 bytes.
   fn encode12(f: List(Int)) -> Binary = pack12(f)
 
@@ -115,21 +105,18 @@ mod MlKem.Poly
   fn byte_length(d: Int) -> Int = 256 * d / 8
 
   # -- d-bit compression and encoding ----------------------------------------
-
   ## `Compress_d(f)`: apply `Compress_d` to every coefficient.
   ##
   ## The coefficient-level transform lives in `MlKem.ModQ`; this function is
   ## named `compress_poly` so it never shadows it.
-  fn compress_poly(f: List(Int), d: Int) -> List(Int) =
-    match f
-      [] -> []
-      [c | rest] -> [compress(c, d) | compress_poly(rest, d)]
+  fn compress_poly(f: List(Int), d: Int) -> List(Int) = match f
+    []         -> []
+    [c | rest] -> [compress(c, d) | compress_poly(rest, d)]
 
   ## `Decompress_d(f)`: apply `Decompress_d` to every coefficient.
-  fn decompress_poly(f: List(Int), d: Int) -> List(Int) =
-    match f
-      [] -> []
-      [c | rest] -> [decompress(c, d) | decompress_poly(rest, d)]
+  fn decompress_poly(f: List(Int), d: Int) -> List(Int) = match f
+    []         -> []
+    [c | rest] -> [decompress(c, d) | decompress_poly(rest, d)]
 
   ## `ByteEncode_d(f)`: pack `d`-bit values little-endian into bytes.
   ##
@@ -141,39 +128,38 @@ mod MlKem.Poly
 
   ## Bit-packing worker: accumulates `d`-bit fields into a little-endian
   ## bit buffer and flushes whole bytes.
-  local fn bit_pack(xs: List(Int), d: Int, acc: Int, nbits: Int, out: List(Int)) -> List(Int) =
-    match xs
-      [] ->
-        pickup
-          nbits > 0 -> append(out, [mask(acc, 8)])
-          else      -> out
-      [x | rest] ->
-        let acc2 = bit_or(acc, shift_left(mask(x, d), nbits))
-        let nbits2 = nbits + d
-        let flushed = flush_bytes(acc2, nbits2, out)
-        bit_pack(rest, d, flushed.1, flushed.2, flushed.3)
+  local fn bit_pack(xs: List(Int), d: Int, acc: Int, nbits: Int, out: List(Int)) -> List(Int) = match xs
+    [] ->
+      pickup
+        nbits > 0 -> append(out, [mask(acc, 8)])
+        else      -> out
+    [x | rest] ->
+      let acc2 = bit_or(acc, shift_left(mask(x, d), nbits))
+      let nbits2 = nbits + d
+      let flushed = flush_bytes(acc2, nbits2, out)
+      bit_pack(rest, d, flushed.1, flushed.2, flushed.3)
 
   ## Drain every complete byte currently sitting in the bit buffer.
   ##
   ## `d` may be larger than 8, so a single field can complete more than one
   ## byte at a time; this loops until fewer than 8 bits remain.
-  local fn flush_bytes(acc: Int, nbits: Int, out: List(Int)) -> Tuple(Int, Int, List(Int)) =
-    pickup
-      nbits < 8 -> %[acc, nbits, out]
-      else ->
-        let out2 = append(out, [mask(acc, 8)])
-        flush_bytes(shift_right(acc, 8), nbits - 8, out2)
+  local fn flush_bytes(acc: Int, nbits: Int, out: List(Int)) -> Tuple(Int, Int, List(Int)) = pickup
+    nbits < 8 ->
+      %[acc, nbits, out]
+    else ->
+      let out2 = append(out, [mask(acc, 8)])
+      flush_bytes(shift_right(acc, 8), nbits - 8, out2)
 
   ## Bit-unpacking worker: reads 256 `d`-bit fields out of `b`.
   local fn bit_unpack(b: Binary, d: Int) -> List(Int) = bit_unpack_from(b, d, 0, 0, [])
 
   ## Worker for `bit_unpack/2`; `bitpos` is the absolute bit offset.
-  local fn bit_unpack_from(b: Binary, d: Int, i: Int, bitpos: Int, out: List(Int)) -> List(Int) =
-    pickup
-      i >= 256 -> out
-      else ->
-        let v = read_bits(b, bitpos, d)
-        bit_unpack_from(b, d, i + 1, bitpos + d, append(out, [v]))
+  local fn bit_unpack_from(b: Binary, d: Int, i: Int, bitpos: Int, out: List(Int)) -> List(Int) = pickup
+    i >= 256 ->
+      out
+    else ->
+      let v = read_bits(b, bitpos, d)
+      bit_unpack_from(b, d, i + 1, bitpos + d, append(out, [v]))
 
   ## Read `width` bits starting at absolute bit offset `bitpos`, little-endian.
   ##
@@ -196,7 +182,6 @@ mod MlKem.Poly
     bit_or(b0, bit_or(shift_left(b1, 8), shift_left(b2, 16)))
 
   ## Byte `i` of `b`, or 0 when `i` is past the end.
-  local fn byte_or_zero(b: Binary, i: Int, n: Int) -> Int =
-    pickup
-      i < n -> at(b, i)
-      else  -> 0
+  local fn byte_or_zero(b: Binary, i: Int, n: Int) -> Int = pickup
+    i < n -> at(b, i)
+    else  -> 0

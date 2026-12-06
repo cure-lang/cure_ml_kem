@@ -1,17 +1,20 @@
 mod MlKem.Poly.Test
   use Std.Test
+
   use Std.List
+
   use MlKem.ModQ
+
   use MlKem.Bits
+
   use MlKem.Poly
 
   ## A deterministic sample polynomial.
   fn sample(seed: Int) -> List(Int) = sample_from(seed, 0)
 
-  local fn sample_from(seed: Int, i: Int) -> List(Int) =
-    pickup
-      i >= 256 -> []
-      else     -> [mod_q(seed * 31 + i * 17 + i * i) | sample_from(seed, i + 1)]
+  local fn sample_from(seed: Int, i: Int) -> List(Int) = pickup
+    i >= 256 -> []
+    else     -> [mod_q(seed * 31 + i * 17 + i * i) | sample_from(seed, i + 1)]
 
   fn test_degree() -> Unit = Std.Test.assert_eq(degree(), 256)
 
@@ -40,8 +43,7 @@ mod MlKem.Poly.Test
     let f = sample(3)
     Std.Test.assert_eq(decode12(encode12(f)), f)
 
-  fn test_encode12_size() -> Unit =
-    Std.Test.assert_eq(size(encode12(sample(4))), 384)
+  fn test_encode12_size() -> Unit = Std.Test.assert_eq(size(encode12(sample(4))), 384)
 
   ## ByteEncode_12 / ByteDecode_12 round-trip.
   fn test_byte_encode12_roundtrip() -> Unit =
@@ -53,24 +55,21 @@ mod MlKem.Poly.Test
     let f = compress_poly(sample(6), 10)
     Std.Test.assert_eq(byte_decode(byte_encode(f, 10), 10), f)
 
-  fn test_byte_encode10_size() -> Unit =
-    Std.Test.assert_eq(size(byte_encode(compress_poly(sample(7), 10), 10)), 320)
+  fn test_byte_encode10_size() -> Unit = Std.Test.assert_eq(size(byte_encode(compress_poly(sample(7), 10), 10)), 320)
 
   ## ByteEncode_4 / ByteDecode_4 round-trip.
   fn test_byte_encode4_roundtrip() -> Unit =
     let f = compress_poly(sample(8), 4)
     Std.Test.assert_eq(byte_decode(byte_encode(f, 4), 4), f)
 
-  fn test_byte_encode4_size() -> Unit =
-    Std.Test.assert_eq(size(byte_encode(compress_poly(sample(9), 4), 4)), 128)
+  fn test_byte_encode4_size() -> Unit = Std.Test.assert_eq(size(byte_encode(compress_poly(sample(9), 4), 4)), 128)
 
   ## ByteEncode_1 / ByteDecode_1 round-trip.
   fn test_byte_encode1_roundtrip() -> Unit =
     let f = compress_poly(sample(10), 1)
     Std.Test.assert_eq(byte_decode(byte_encode(f, 1), 1), f)
 
-  fn test_byte_encode1_size() -> Unit =
-    Std.Test.assert_eq(size(byte_encode(compress_poly(sample(11), 1), 1)), 32)
+  fn test_byte_encode1_size() -> Unit = Std.Test.assert_eq(size(byte_encode(compress_poly(sample(11), 1), 1)), 32)
 
   ## 11-bit compression is lossy (2^11 < q), so the round trip lands close
   ## to the input rather than exactly on it: every coefficient must move by
@@ -82,20 +81,21 @@ mod MlKem.Poly.Test
 
   ## `true` when every pair of coefficients differs by at most `tol` in the
   ## cyclic metric on `Z_q`.
-  fn close_within(a: List(Int), b: List(Int), tol: Int) -> Bool =
-    match a
-      [] -> true
-      [x | rest] ->
-        match b
-          [] -> false
-          [y | rest2] ->
-            let d = mod_q(x - y)
-            let dist = pickup
-              d <= 1664 -> d
-              else      -> 3329 - d
-            pickup
-              dist <= tol -> close_within(rest, rest2, tol)
-              else        -> false
+  fn close_within(a: List(Int), b: List(Int), tol: Int) -> Bool = match a
+    [] ->
+      true
+    [x | rest] ->
+      match b
+        [] ->
+          false
+        [y | rest2] ->
+          let d = mod_q(x - y)
+          let dist = pickup
+            d <= 1664 -> d
+            else      -> 3329 - d
+          pickup
+            dist <= tol -> close_within(rest, rest2, tol)
+            else        -> false
 
   fn test_vector_zero() -> Unit = Std.Test.assert_eq(length(zero_vector(3)), 3)
 

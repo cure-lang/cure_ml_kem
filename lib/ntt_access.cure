@@ -1,0 +1,120 @@
+mod MlKem.NttAccess
+  ## Value-aware index-range/list-shape invariants for valid-shape transforms.
+  ##
+  ## Butterfly traces use the runtime's actual single-step functions; block
+  ## and schedule traces use actual worker/stage outputs as their next state.
+  ## Coefficient shape is exactly 256 and root-table shape exactly 128.
+  ## Existing update-length theorems also cover each intermediate set_at_int.
+  ##
+  ## These checkers do not guard the public API or prove generic nth/default
+  ## refinement or an operational access-effect system. Malformed-input behavior
+  ## remains unchanged, and pointwise
+  ## multiplication accesses are not covered here.
+
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Nat
+
+  use MlKem.NttStages
+
+  use MlKem.NttIndices
+
+  use MlKem.Ntt
+
+  @reducible
+  fn same_nat(left: Nat, right: Nat) -> Bool = match left
+    Z() ->
+      match right
+        Z()  -> True()
+        S(_) -> False()
+    S(l) ->
+      match right
+        Z()  -> False()
+        S(r) -> same_nat(l, r)
+
+  @reducible
+  fn list_has_length(xs: List(Int), size: Nat) -> Bool = same_nat(list_nat_len(xs), size)
+
+  @total true
+  fn forward_butterfly_accesses_ok(f: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      list_has_length(f, nat256()) and (butterfly_pair_in_bounds(start, j, width) and forward_butterfly_accesses_ok(ntt_butterfly_step(f, z, start, j, width), z, start, butterfly_next_j(j), width, rest))
+
+  @total true
+  fn inverse_butterfly_accesses_ok(f: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      list_has_length(f, nat256()) and (butterfly_pair_in_bounds(start, j, width) and inverse_butterfly_accesses_ok(inv_ntt_butterfly_step(f, z, start, j, width), z, start, butterfly_next_j(j), width, rest))
+
+  @total true
+  fn forward_pass_accesses_ok(f: List(Int), zs: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      let z = zeta_at(zs, k)
+      let next_f = ntt_butterflies(f, z, start, 0, width, steps)
+      list_has_length(zs, nat128()) and (root_index_in_bounds(k) and (forward_butterfly_accesses_ok(f, z, start, 0, width, steps) and forward_pass_accesses_ok(next_f, zs, width, steps, forward_next_k(k), block_next_start(start, width), rest)))
+
+  @total true
+  fn inverse_pass_accesses_ok(f: List(Int), zs: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      let z = zeta_at(zs, k)
+      let next_f = inv_ntt_butterflies(f, z, start, 0, width, steps)
+      list_has_length(zs, nat128()) and (root_index_in_bounds(k) and (inverse_butterfly_accesses_ok(f, z, start, 0, width, steps) and inverse_pass_accesses_ok(next_f, zs, width, steps, inverse_next_k(k), block_next_start(start, width), rest)))
+
+  @reducible
+  fn forward_stage_accesses_ok(f: List(Int), zs: List(Int), l: Level) -> Bool = forward_pass_accesses_ok(f, zs, len(l), len_nat(l), forward_k(l), 0, blocks_nat(l))
+
+  @reducible
+  fn inverse_stage_accesses_ok(f: List(Int), zs: List(Int), l: Level) -> Bool = inverse_pass_accesses_ok(f, zs, len(l), len_nat(l), inverse_k(l), 0, blocks_nat(l))
+
+  @total true
+  fn forward_schedule_accesses_ok(f: List(Int), zs: List(Int), l: Level) -> Bool = match l
+    Done ->
+      True()
+    L2(rest) ->
+      forward_stage_accesses_ok(f, zs, L2(rest)) and forward_schedule_accesses_ok(ntt_stage(f, zs, L2(rest)), zs, rest)
+    L4(rest) ->
+      forward_stage_accesses_ok(f, zs, L4(rest)) and forward_schedule_accesses_ok(ntt_stage(f, zs, L4(rest)), zs, rest)
+    L8(rest) ->
+      forward_stage_accesses_ok(f, zs, L8(rest)) and forward_schedule_accesses_ok(ntt_stage(f, zs, L8(rest)), zs, rest)
+    L16(rest) ->
+      forward_stage_accesses_ok(f, zs, L16(rest)) and forward_schedule_accesses_ok(ntt_stage(f, zs, L16(rest)), zs, rest)
+    L32(rest) ->
+      forward_stage_accesses_ok(f, zs, L32(rest)) and forward_schedule_accesses_ok(ntt_stage(f, zs, L32(rest)), zs, rest)
+    L64(rest) ->
+      forward_stage_accesses_ok(f, zs, L64(rest)) and forward_schedule_accesses_ok(ntt_stage(f, zs, L64(rest)), zs, rest)
+    L128(rest) ->
+      forward_stage_accesses_ok(f, zs, L128(rest)) and forward_schedule_accesses_ok(ntt_stage(f, zs, L128(rest)), zs, rest)
+
+  @total true
+  fn inverse_schedule_accesses_ok(f: List(Int), zs: List(Int), l: Level) -> Bool = match l
+    Done ->
+      True()
+    L2(rest) ->
+      inverse_stage_accesses_ok(f, zs, L2(rest)) and inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L2(rest)), zs, rest)
+    L4(rest) ->
+      inverse_stage_accesses_ok(f, zs, L4(rest)) and inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L4(rest)), zs, rest)
+    L8(rest) ->
+      inverse_stage_accesses_ok(f, zs, L8(rest)) and inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L8(rest)), zs, rest)
+    L16(rest) ->
+      inverse_stage_accesses_ok(f, zs, L16(rest)) and inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L16(rest)), zs, rest)
+    L32(rest) ->
+      inverse_stage_accesses_ok(f, zs, L32(rest)) and inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L32(rest)), zs, rest)
+    L64(rest) ->
+      inverse_stage_accesses_ok(f, zs, L64(rest)) and inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L64(rest)), zs, rest)
+    L128(rest) ->
+      inverse_stage_accesses_ok(f, zs, L128(rest)) and inverse_schedule_accesses_ok(inv_ntt_stage(f, zs, L128(rest)), zs, rest)
+
+  @reducible
+  fn ntt_accesses_ok(f: List(Int)) -> Bool = forward_schedule_accesses_ok(f, zetas(), forward())
+
+  @reducible
+  fn inv_ntt_accesses_ok(f: List(Int)) -> Bool = inverse_schedule_accesses_ok(f, zetas(), backward())

@@ -20,39 +20,28 @@ proof MlKem.ButterflyProof
   ## congruence theorems (`butterfly_inverse_hi_mod`, `butterfly_inverse_lo_mod`,
   ## `normalise_factor_mod`) live in `MlKem.ButterflyModel` because a `proof`
   ## container admits only `Equivalent` bindings.
-
   use Std.Equivalent
+
   use Std.Proof.IntOrder
+
   use MlKem.ModQ
+
   use MlKem.NttStages
+
   use MlKem.ButterflyModel
 
   ## Universal upper butterfly round-trip: `(a + z*b) + (a - z*b) == a + a`.
-  fn forward_then_inverse_hi(
-    a: Int, b: Int, z: Int
-  ) -> Equivalent(Int, inv_hi(fwd_hi(a, b, z), fwd_lo(a, b, z)), scale_by_two(a)) =
-    butterfly_roundtrip_hi(a, b, z)
+  fn forward_then_inverse_hi(a: Int, b: Int, z: Int) -> Equivalent(Int, inv_hi(fwd_hi(a, b, z), fwd_lo(a, b, z)), scale_by_two(a)) = butterfly_roundtrip_hi(a, b, z)
 
   ## Universal lower butterfly round-trip:
   ## `z_inv * ((a - z*b) - (a + z*b)) == (-(z_inv * z)) * (b + b)`.
-  fn forward_then_inverse_lo(
-    a: Int, b: Int, z: Int, z_inv: Int
-  ) -> Equivalent(Int,
-    inv_lo(fwd_hi(a, b, z), fwd_lo(a, b, z), z_inv),
-    multiply_int(negate(multiply_int(z_inv, z)), scale_by_two(b))) =
-    butterfly_roundtrip_lo(a, b, z, z_inv)
+  fn forward_then_inverse_lo(a: Int, b: Int, z: Int, z_inv: Int) -> Equivalent(Int, inv_lo(fwd_hi(a, b, z), fwd_lo(a, b, z), z_inv), multiply_int(negate(multiply_int(z_inv, z)), scale_by_two(b))) = butterfly_roundtrip_lo(a, b, z, z_inv)
 
   ## Walking all seven stages of `forward()` scales any integer by `128`.
-  fn forward_schedule_scales_by_128(
-    x: Int
-  ) -> Equivalent(Int, scale_stages(forward(), x), multiply_int(128, x)) =
-    seven_doublings_eq_128(x)
+  fn forward_schedule_scales_by_128(x: Int) -> Equivalent(Int, scale_stages(forward(), x), multiply_int(128, x)) = seven_doublings_eq_128(x)
 
   ## Walking all seven stages of `backward()` scales any integer by `128`.
-  fn backward_schedule_scales_by_128(
-    x: Int
-  ) -> Equivalent(Int, scale_stages(backward(), x), multiply_int(128, x)) =
-    seven_doublings_eq_128(x)
+  fn backward_schedule_scales_by_128(x: Int) -> Equivalent(Int, scale_stages(backward(), x), multiply_int(128, x)) = seven_doublings_eq_128(x)
 
   ## `q = 3329` reduces to `0` in `MlKem.ModQ`.
   fn modq_q_reduces_zero() -> Equivalent(Int, mod_q(3329), 0) = proof chain

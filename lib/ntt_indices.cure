@@ -1,0 +1,61 @@
+mod MlKem.NttIndices
+  ## Index/cursor arithmetic shared by runtime workers and checked counters.
+  ## Counter predicates enumerate every actual loop step, not just endpoints.
+  ## Root zero exists, but the FIPS stage slices consume only entries 1..127.
+
+  use Std.Bool
+
+  use Std.Nat
+
+  use MlKem.NttStages
+
+  @reducible
+  fn butterfly_lo(start: Int, j: Int) -> Int = start + j
+
+  @reducible
+  fn butterfly_hi(start: Int, j: Int, width: Int) -> Int = butterfly_lo(start, j) + width
+
+  @reducible
+  fn butterfly_next_j(j: Int) -> Int = j + 1
+
+  @reducible
+  fn block_next_start(start: Int, width: Int) -> Int = start + 2 * width
+
+  @reducible
+  fn forward_next_k(k: Int) -> Int = k + 1
+
+  @reducible
+  fn inverse_next_k(k: Int) -> Int = k - 1
+
+  @reducible
+  fn butterfly_pair_in_bounds(start: Int, j: Int, width: Int) -> Bool = butterfly_lo(start, j) >= 0 and butterfly_lo(start, j) < 256 and butterfly_hi(start, j, width) >= 0 and butterfly_hi(start, j, width) < 256
+
+  @reducible
+  fn root_index_in_bounds(k: Int) -> Bool = k >= 1 and k < 128
+
+  @total true
+  fn butterfly_counter_bounds(start: Int, j: Int, width: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      butterfly_pair_in_bounds(start, j, width) and butterfly_counter_bounds(start, butterfly_next_j(j), width, rest)
+
+  @total true
+  fn forward_pass_counter_bounds(width: Int, steps: Nat, k: Int, start: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      root_index_in_bounds(k) and (butterfly_counter_bounds(start, 0, width, steps) and forward_pass_counter_bounds(width, steps, forward_next_k(k), block_next_start(start, width), rest))
+
+  @total true
+  fn inverse_pass_counter_bounds(width: Int, steps: Nat, k: Int, start: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      root_index_in_bounds(k) and (butterfly_counter_bounds(start, 0, width, steps) and inverse_pass_counter_bounds(width, steps, inverse_next_k(k), block_next_start(start, width), rest))
+
+  @reducible
+  fn forward_stage_counter_bounds(l: Level) -> Bool = forward_pass_counter_bounds(len(l), len_nat(l), forward_k(l), 0, blocks_nat(l))
+
+  @reducible
+  fn inverse_stage_counter_bounds(l: Level) -> Bool = inverse_pass_counter_bounds(len(l), len_nat(l), inverse_k(l), 0, blocks_nat(l))

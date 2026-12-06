@@ -27,8 +27,11 @@ See [CHANGELOG.md](CHANGELOG.md) for release history and
   development baseline is Cure **0.38.0 with the arithmetic/proof support
   for issue #98 and kernel-replayable certificate export**. A compiler
   reporting `0.38.0` but predating those changes is not sufficient.
-  The companion checkout's certificate implementation is at commit
-  `61cced43e` or a compatible later revision.
+  The verified proof checkpoint uses companion compiler commit
+  `b294de415` or a compatible later revision, including head-first proof
+  solving and checked shallow defining equations. Certificate export was
+  introduced at `61cced43e`; that earlier commit alone does not include
+  the normalization fixes needed for the current proof budget.
 - Erlang/OTP with working `:crypto` support for SHA3-256, SHA3-512,
   SHAKE128, SHAKE256, `crypto:hash_xof/3`, and `crypto:strong_rand_bytes/1`.
 - Elixir and Mix when building Cure itself; Cure's compiler project
@@ -61,25 +64,32 @@ checkout to `PATH` and use `cure` in place of `../cure-lang/cure`.
 
 Run from the directory containing `Cure.toml`:
 
+The guard uses a 4 GiB, zero-swap systemd scope, a 120-second independent
+process-group watchdog, and one BEAM scheduler. It prevents a failed proof
+from exhausting host RAM or leaving the observed stuck checker running.
+Use the guarded commands below while extending these proofs.
+
 ```bash
 # Compile all library modules, including models and proof containers, to BEAM.
-../cure-lang/cure compile lib/
+python3 scripts/cure_bounded.py compile lib/
 
 # Check the proof statements and their implementations without emitting BEAM.
-../cure-lang/cure check lib/ntt_proof.cure
-../cure-lang/cure check lib/butterfly_proof.cure
+python3 scripts/cure_bounded.py check lib/ntt_proof.cure
+python3 scripts/cure_bounded.py check lib/butterfly_proof.cure
+python3 scripts/cure_bounded.py check lib/ntt_root_proof.cure
+python3 scripts/cure_bounded.py check lib/ntt_access_proof.cure
 
 # Execute all test_* functions and available doctests.
-../cure-lang/cure test --doctests
+python3 scripts/cure_bounded.py test --doctests
 
 # Collect and replay the current project's proof-container certificates.
-../cure-lang/cure verify --strict
+python3 scripts/cure_bounded.py verify --strict
 
 # Check Cure source formatting without changing it.
-../cure-lang/cure fmt --check
+python3 scripts/cure_bounded.py fmt --check
 
 # Run the end-to-end demo.
-../cure-lang/cure run lib/demo.cure
+python3 scripts/cure_bounded.py run lib/demo.cure
 ```
 
 The normal project BEAM output is under `_build/cure/project/ebin/`.
@@ -88,8 +98,8 @@ elaboration, kernel validation, proof/erased-argument erasure, and BEAM
 emission. `[compiler] type_check = true` makes the project intent explicit;
 the current dependent compiler does not provide an unchecked bypass.
 
-To format source, use `../cure-lang/cure fmt`. To generate API
-documentation, use `../cure-lang/cure doc lib/`.
+To format source, use `python3 scripts/cure_bounded.py fmt`. To generate API
+documentation, use `python3 scripts/cure_bounded.py doc lib/`.
 
 ## Usage
 
@@ -142,6 +152,11 @@ and random bytes are delegated to OTP `:crypto`.
 | `lib/ntt.cure` | `MlKem.Ntt` | Forward/inverse NTT and quadratic-pair multiplication |
 | `lib/ntt_stages.cure` | `MlKem.NttStages` | Shared inductive schedules and bounds predicates |
 | `lib/ntt_proof.cure` | `MlKem.NttProof` | Schedule, bounds, and zero-list length proofs |
+| `lib/ntt_roots.cure` | `MlKem.NttRoots` | Structural root-slice predicates and checked-table snapshot |
+| `lib/ntt_root_proof.cure` | `MlKem.NttRootProof` | Generated-table equality and all 127 stage root-pair products |
+| `lib/ntt_indices.cure` | `MlKem.NttIndices` | Shared executable index/cursor arithmetic and structural counter checks |
+| `lib/ntt_access.cure` | `MlKem.NttAccess` | Value-aware conditional index-range/list-shape traces |
+| `lib/ntt_access_proof.cure` | `MlKem.NttAccessProof` | Conditional butterfly, block, stage, and NTT-schedule invariants |
 | `lib/butterfly_model.cure` | `MlKem.ButterflyModel` | Inductive integer algebra and modular congruence proofs |
 | `lib/butterfly_proof.cure` | `MlKem.ButterflyProof` | Exported butterfly and concrete arithmetic equalities |
 | `lib/poly.cure` | `MlKem.Poly` | Polynomial/vector operations and byte encoding |
@@ -176,12 +191,13 @@ Important implementation choices:
 
 ## What is proved
 
-There are **23 authored equality theorems in two `proof` containers**:
-12 in `MlKem.NttProof` and 11 in `MlKem.ButterflyProof`.
+There are **82 authored equality theorems in four `proof` containers**:
+41 in `MlKem.NttProof`, 11 in `MlKem.ButterflyProof`, 3 in
+`MlKem.NttRootProof`, and 27 in `MlKem.NttAccessProof`.
 Additional checked ring and `CongMod` lemmas live in the ordinary
 `MlKem.ButterflyModel` module; they are not included in that count.
 
-### Schedules, bounds, and zero-list lengths
+### Schedules, bounds, and coefficient-list lengths
 
 `MlKem.NttProof` establishes:
 
@@ -200,10 +216,42 @@ Additional checked ring and `CongMod` lemmas live in the ordinary
 - `zeros_nat_length` and `zero_poly_length`: a structurally constructed
   zero list has its requested `Nat` length, including the 256-element zero
   polynomial.
+- Universal length preservation for coefficient updates, scaling, every
+  forward/inverse NTT worker, and the public forward/inverse transforms.
+- Both root tables have 128 entries; pair multiplication produces two
+  coefficients per pair and the public pointwise operation produces 256.
+- `poly_mul_length`: the complete multiplication pipeline produces 256
+  coefficients for arbitrary input lists. This does not establish the
+  polynomial product's values or the validity of every input access.
+- Polynomial addition/subtraction preserve a common input length, with
+  an explicit equality-of-lengths premise.
+- Structural block fuel agrees with the integer stage table at every level;
+  structural butterfly fuel agrees at every nonterminal level.
+- Both terminal stage functions are proved to be no-ops for arbitrary inputs
+  and root lists. Two supporting function-equality transport lemmas keep the
+  public wrapper-length proofs independent of transform evaluation.
 
-The bounds theorems concern the stage tables and their predicates. They
-are not yet a dependent proof of every list access inside the executable
-transform.
+Those original bounds theorems concern the stage tables and their predicates.
+Separate conditional worker/schedule trace results are described below.
+
+### Conditional NTT access invariants
+
+`MlKem.NttAccessProof` checks the full forward/inverse counter recurrences,
+shared with the runtime through explicit index/cursor helpers. Functional
+formula and one-step equations connect the actual butterfly/block functions
+to the access predicates. Length preservation carries the input shape through
+actual worker and stage outputs.
+
+The stage/schedule theorems require coefficient length **256** and root-table
+length **128**. `ntt_accesses_bounded` and `inv_ntt_accesses_bounded` use the
+actual schedules and generated root table, leaving only the coefficient-length
+proof as an explicit premise.
+
+These are conditional **index-range/list-shape trace invariants**. They do not
+add dependent guards to public APIs, establish a compiler access-effect system,
+or prove generic `Std.List.nth`/default refinement. Pointwise/full multiplication
+access composition, malformed-input guarantees, and functional NTT correctness
+remain separate obligations.
 
 ### Butterfly algebra and modular congruence
 
@@ -238,6 +286,21 @@ wraparound, `128 * 3303 == 1 mod 3329`, and root-pair products for the
 `L128` and `L64` levels. Those examples do not prove all root-pair
 identities or the primitive/model equivalence for arbitrary inputs.
 
+### Actual generated root table
+
+`MlKem.NttRootProof.generated_root_table` proves that a literal snapshot equals
+all 128 entries of the executable `zetas()` generator. The runtime NTT still
+uses the generator, not the snapshot.
+
+`snapshot_stage_root_pairs` proves all seven root slices have product `3328`
+under primitive `MlKem.ModQ.mul`; `actual_stage_root_pairs` transports that
+result to the generated table. Together the slices cover all 127 stage pairs,
+not just the two illustrative literal identities above.
+
+The checker uses the same structural `blocks_nat` counts as the executable
+stages. This does not prove every runtime list access or
+connect arbitrary primitive `ModQ` operations to inductive `CongMod`.
+
 ### Termination
 
 The recursive workers in `MlKem.Ntt` and `MlKem.ModQ.pow` / `pow_bits`
@@ -245,6 +308,12 @@ carry checked `@total(true)` declarations. Stage recursion consumes
 constructor-bound `Level` tails; table generation, block loops, butterfly
 loops, pair multiplication, and zero construction consume decreasing
 `Nat` structure or fuel.
+
+The forward and inverse stage entry points use `len_nat(l)` and `blocks_nat(l)`
+directly, without an `of_int` FFI cast. Their values agree with the stage tables
+by checked constructor-wise proofs. `Done` has zero block fuel, so its zero
+butterfly-fuel sentinel is unused even though `len(Done)` is two.
+`Ntt.zeros(count)` and other APIs outside the stage path still use `of_int`.
 
 Termination is distinct from functional correctness: a fuelled worker
 can terminate without a theorem that its fuel implements the intended
@@ -294,11 +363,10 @@ equalities.
 ### Certificate collection and replay
 
 With the companion compiler, `cure verify --strict` without a path checks
-the library sources, collects two `:kernel_proof` certificates, and replays
+the library sources, collects four `:kernel_proof` certificates, and replays
 their listed theorem definitions through the kernel. The current export
-contains 65 definitions: 54 from `MlKem.NttProof` (12 authored theorems plus
-42 generated defining-equation lemmas) and 11 from
-`MlKem.ButterflyProof`. Each certificate contains theorem statements and
+includes all 82 authored theorems and generated defining-equation lemmas.
+Each certificate contains theorem statements and
 an embedded Core environment. Replay checks theorem ownership, statement
 agreement, completed proof bodies, totality, and kernel typing.
 
@@ -308,9 +376,9 @@ by default; `cure publish --dry-run` exercises that packaging path without
 uploading. To replay an existing package artifact, use:
 
 ```bash
-../cure-lang/cure verify path/to/package.tar.gz --strict
+python3 scripts/cure_bounded.py verify path/to/package.tar.gz --strict
 # Or a directory containing exported .cureproof files:
-../cure-lang/cure verify path/to/extracted-package/ --strict
+python3 scripts/cure_bounded.py verify path/to/extracted-package/ --strict
 ```
 
 Certificate replay rechecks the included theorems. It does not establish
@@ -318,7 +386,7 @@ the missing implementation-refinement theorems or certify the whole KEM.
 
 ## Runtime tests and remaining proof gaps
 
-The suite currently contains **157 runtime tests**:
+The suite currently contains **197 runtime tests**:
 
 - arithmetic, compression, and byte/polynomial encoding;
 - published hash vectors, sampling, and deterministic behaviour;
@@ -328,7 +396,18 @@ The suite currently contains **157 runtime tests**:
 - implicit rejection and comparisons against the bundled official NIST
   ACVP vectors;
 - complete stage-length/root-index schedules, butterfly-model examples,
-  and modular-versus-ambient arithmetic name resolution.
+  and modular-versus-ambient arithmetic name resolution;
+- out-of-range coefficient updates, unequal-length polynomial arithmetic,
+  and all 127 stage root pairs in the actual generated table;
+- generated-table/snapshot equality, corrupted and missing root rejection,
+  and signed-bignum/negative-shift equivalence of the bitwise wrappers to
+  native Erlang operations;
+- structural versus former FFI-based stage fuel: every level, both directions,
+  empty/short/exact/oversized coefficient lists, empty/short/full root lists,
+  and terminal-stage no-op behavior;
+- independent original inline-loop comparisons after index/step extraction,
+  malformed single-step indices, counter edge failures, and valid/invalid
+  stage and full-transform access traces.
 
 The ACVP comparisons are regression evidence, not an exhaustive proof or
 a claim of NIST validation.
@@ -337,9 +416,10 @@ The main remaining proof obligations are:
 
 - the full 256-point normalised NTT round-trip and NTT multiplication's
   equivalence to schoolbook multiplication;
-- list-length preservation and access bounds throughout the transform;
+- pointwise/full multiplication access composition and generic native-index
+  lookup/default refinement beyond the conditional NTT trace invariants;
 - the bridge between primitive `%`-based `MlKem.ModQ` and the inductive
-  `CongMod` model for arbitrary inputs, including the complete root table;
+  `CongMod` model for arbitrary inputs and the already-checked table products;
 - totality and correctness of higher-layer sampling, encoding, K-PKE, and
   KEM workers;
 - full K-PKE/ML-KEM correctness, cryptographic security assumptions,
