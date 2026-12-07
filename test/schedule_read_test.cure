@@ -1,0 +1,103 @@
+mod MlKem.ScheduleReadTest
+  use Std.Test
+
+  use Std.List
+
+  use Std.Nat
+
+  use Std.Int
+
+  use MlKem.NttStages
+
+  use MlKem.Ntt
+
+  use MlKem.LookupDomain
+
+  use MlKem.NttRefinement
+
+  use MlKem.ScheduleRead
+
+  fn test_public_forward_all_reads_succeed() -> Unit = Std.Test.assert(ntt_reads_present(coefficients(nat256())))
+
+  fn test_public_inverse_all_reads_succeed() -> Unit = Std.Test.assert(inv_ntt_reads_present(coefficients(nat256())))
+
+  fn test_public_forward_rejects_short_input() -> Unit = Std.Test.assert_eq(ntt_reads_present([3]), false)
+
+  fn test_public_inverse_rejects_short_input() -> Unit = Std.Test.assert_eq(inv_ntt_reads_present([3]), false)
+
+  fn test_forward_stage_rejects_missing_roots() -> Unit = Std.Test.assert_eq(forward_stage_reads(coefficients(nat256()), [], L128(Done())), false)
+
+  fn test_inverse_stage_rejects_missing_roots() -> Unit = Std.Test.assert_eq(inverse_stage_reads(coefficients(nat256()), [], L2(Done())), false)
+
+  fn test_every_coefficient_selector_schedule() -> Unit = Std.Test.assert(coeff_table_cases(levels(), coefficients(nat256())))
+
+  fn test_every_forward_root_selector_schedule() -> Unit = Std.Test.assert(forward_root_cases(levels(), zetas()))
+
+  fn test_every_inverse_root_selector_schedule() -> Unit = Std.Test.assert(inverse_root_cases(levels(), zetas()))
+
+  fn test_arbitrary_repeated_level_schedule() -> Unit =
+    let values = coefficients(nat256())
+    let roots = zetas()
+    let schedule = L2(L128(L2(Done())))
+    Std.Test.assert(forward_schedule_reads(values, roots, schedule) and inverse_schedule_reads(values, roots, schedule))
+
+  fn test_terminal_schedule_ignores_unused_shapes() -> Unit = Std.Test.assert(forward_schedule_reads([], [], Done()) and inverse_schedule_reads([], [], Done()))
+
+  fn test_forward_pass_reads_actual_block_outputs() -> Unit = Std.Test.assert(forward_stage_reads(coefficients(nat256()), zetas(), L2(Done())))
+
+  fn test_inverse_pass_reads_actual_block_outputs() -> Unit = Std.Test.assert(inverse_stage_reads(coefficients(nat256()), zetas(), L2(Done())))
+
+  fn test_all_forward_stage_defaults() -> Unit = Std.Test.assert(stage_default_cases(levels(), coefficients(nat256()), zetas(), false))
+
+  fn test_all_inverse_stage_defaults() -> Unit = Std.Test.assert(stage_default_cases(levels(), coefficients(nat256()), zetas(), true))
+
+  fn test_forward_multiblock_pass_defaults() -> Unit =
+    let values = coefficients(nat256())
+    let roots = zetas()
+    Std.Test.assert_eq(ntt_pass(values, roots, 64, nat64(), 2, 0, nat2()), forward_defaults_pass(values, roots, 64, nat64(), 2, 0, nat2(), -7, 13, -9999))
+
+  fn test_inverse_multiblock_pass_defaults() -> Unit =
+    let values = coefficients(nat256())
+    let roots = zetas()
+    Std.Test.assert_eq(inv_ntt_pass(values, roots, 2, nat2(), 127, 0, nat64()), inverse_defaults_pass(values, roots, 2, nat2(), 127, 0, nat64(), -7, 13, -9999))
+
+  fn test_root_progression_detects_second_invalid_block() -> Unit = Std.Test.assert_eq(forward_pass_reads(coefficients(nat256()), zetas(), 128, Z(), 127, 0, nat2()), false)
+
+  fn test_zero_blocks_ignore_unused_root_cursor() -> Unit = Std.Test.assert(forward_pass_reads([], [], 128, Z(), 999, -99, Z()) and inverse_pass_reads([], [], 128, Z(), -99, -99, Z()))
+
+  fn test_read_success_is_not_root_value_correctness() -> Unit = Std.Test.assert(forward_schedule_reads(coefficients(nat256()), zeros_nat(nat128()), forward()) and inverse_schedule_reads(coefficients(nat256()), zeros_nat(nat128()), backward()))
+
+  local fn coefficients(remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [FromNat(rest) * 31 - 10000 | coefficients(rest)]
+
+  local fn levels() -> List(Level) = [Done(), L2(Done()), L4(Done()), L8(Done()), L16(Done()), L32(Done()), L64(Done()), L128(Done())]
+
+  local fn coeff_table_cases(cases: List(Level), values: List(Int)) -> Bool = match cases
+    [] ->
+      true
+    [level | rest] ->
+      selected_values(stage_selectors(level), values, -9999) == selected_values(reorder_chunks(native_selectors(0, nat256()), len_nat(level), blocks_nat(level)), values, -9999) and coeff_table_cases(rest, values)
+
+  local fn forward_root_cases(cases: List(Level), roots: List(Int)) -> Bool = match cases
+    [] ->
+      true
+    [level | rest] ->
+      selected_values(forward_root_selectors(forward_k(level), blocks_nat(level)), roots, -9999) == selected_values(take_selectors(blocks_nat(level), drop_selectors(root_offset(level), native_selectors(0, nat128()))), roots, -9999) and forward_root_cases(rest, roots)
+
+  local fn inverse_root_cases(cases: List(Level), roots: List(Int)) -> Bool = match cases
+    [] ->
+      true
+    [level | rest] ->
+      selected_values(inverse_root_selectors(inverse_k(level), blocks_nat(level)), roots, -9999) == selected_values(reverse_selectors(take_selectors(blocks_nat(level), drop_selectors(root_offset(level), native_selectors(0, nat128()))), []), roots, -9999) and inverse_root_cases(rest, roots)
+
+  local fn stage_default_cases(cases: List(Level), values: List(Int), roots: List(Int), inverse: Bool) -> Bool = match cases
+    [] ->
+      true
+    [level | rest] ->
+      let same = pickup
+        inverse ->
+          inv_ntt_stage(values, roots, level) == inverse_defaults_stage(values, roots, level, -7, 13, -9999)
+        else ->
+          ntt_stage(values, roots, level) == forward_defaults_stage(values, roots, level, -7, 13, -9999)
+      same and stage_default_cases(rest, values, roots, inverse)

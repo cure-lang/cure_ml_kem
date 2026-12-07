@@ -1,0 +1,29 @@
+mod MlKem.ModQBridge
+  ## Concrete primitive/model congruence bridges and model normalization.
+  ##
+  ## CongMod results live outside proof containers, which require Equivalent.
+  ## Their arithmetic evidence is exported by MlKem.ArithmeticProof.
+  ## The universal primitive signed-remainder refinement remains open.
+
+  use Std.Equivalent
+
+  use Std.Proof.IntOrder
+
+  use MlKem.ModQ
+
+  use MlKem.ButterflyModel
+
+  use MlKem.ArithmeticModel
+
+  use MlKem.ArithmeticProof
+
+  fn normalization_congruence() -> CongMod(3329, multiply_int(3303, 128), 1) = congruence_from_difference(3329, multiply_int(3303, 128), 1, 127, normalization_difference())
+
+  ## Universal in x, but about inductive multiplication, not runtime ModQ.
+  fn normalise_128_checked(x: Int) -> CongMod(3329, multiply_int(3303, multiply_int(128, x)), x) = normalise_factor_mod(3329, 128, 3303, x, normalization_congruence())
+
+  fn normalization_primitive_congruence() -> CongMod(3329, Std.Arithmetic.Int.mul(3303, 128), 1) = congruence_transport(3329, Std.Arithmetic.Int.mul(3303, 128), multiply_int(3303, 128), 1, normalization_primitive_product(), normalization_congruence())
+
+  fn normalization_modq_refines() -> CongMod(3329, MlKem.ModQ.mul(3303, 128), multiply_int(3303, 128)) = cong_sym(3329, multiply_int(3303, 128), 1, normalization_congruence())
+
+  fn negative_modq_refines() -> CongMod(3329, mod_q(-1), -1) = congruence_from_difference(3329, mod_q(-1), -1, 1, negative_residue_difference())

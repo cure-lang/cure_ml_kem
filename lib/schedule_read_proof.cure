@@ -1,0 +1,271 @@
+proof MlKem.ScheduleReadProof
+  ## Public forward/inverse read-success from checked entry shape only.
+  ## Quantified selector safety is reapplied after every actual update.
+  ## No primitive arithmetic law or functional NTT/KEM correctness is assumed.
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Nat
+
+  use Std.Equivalent
+
+  use MlKem.NttStages
+
+  use MlKem.NttIndices
+
+  use MlKem.Ntt
+
+  use MlKem.NttProof
+
+  use MlKem.NttAccessProof
+
+  use MlKem.LookupDomain
+
+  use MlKem.LookupDomainProof
+
+  use MlKem.NttRefinement
+
+  use MlKem.NttRefinementProof
+
+  use MlKem.ScheduleRead
+
+  fn append_safe(left: List(Lookup), right: List(Lookup), values: List(Int), lp: Equivalent(Bool, all_present(left, values), True()), rp: Equivalent(Bool, all_present(right, values), True())) -> Equivalent(Bool, all_present(selector_append(left, right), values), True()) = match left
+    [] ->
+      rp
+    [head | tail] ->
+      and_both_true(present(apply_lookup(head, values)), all_present(selector_append(tail, right), values), and_left(present(apply_lookup(head, values)), all_present(tail, values), lp), append_safe(tail, right, values, and_right(present(apply_lookup(head, values)), all_present(tail, values), lp), rp))
+
+  fn append_left_safe(left: List(Lookup), right: List(Lookup), values: List(Int), safe: Equivalent(Bool, all_present(selector_append(left, right), values), True())) -> Equivalent(Bool, all_present(left, values), True()) = match left
+    [] ->
+      reflexive(True())
+    [head | tail] ->
+      and_both_true(present(apply_lookup(head, values)), all_present(tail, values), and_left(present(apply_lookup(head, values)), all_present(selector_append(tail, right), values), safe), append_left_safe(tail, right, values, and_right(present(apply_lookup(head, values)), all_present(selector_append(tail, right), values), safe)))
+
+  fn append_right_safe(left: List(Lookup), right: List(Lookup), values: List(Int), safe: Equivalent(Bool, all_present(selector_append(left, right), values), True())) -> Equivalent(Bool, all_present(right, values), True()) = match left
+    [] ->
+      safe
+    [head | tail] ->
+      append_right_safe(tail, right, values, and_right(present(apply_lookup(head, values)), all_present(selector_append(tail, right), values), safe))
+
+  fn take_safe(count: Nat, table: List(Lookup), values: List(Int), safe: Equivalent(Bool, all_present(table, values), True())) -> Equivalent(Bool, all_present(take_selectors(count, table), values), True()) = match count
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      match table
+        [] ->
+          reflexive(True())
+        [head | tail] ->
+          and_both_true(present(apply_lookup(head, values)), all_present(take_selectors(rest, tail), values), and_left(present(apply_lookup(head, values)), all_present(tail, values), safe), take_safe(rest, tail, values, and_right(present(apply_lookup(head, values)), all_present(tail, values), safe)))
+
+  fn drop_safe(count: Nat, table: List(Lookup), values: List(Int), safe: Equivalent(Bool, all_present(table, values), True())) -> Equivalent(Bool, all_present(drop_selectors(count, table), values), True()) = match count
+    Z() ->
+      safe
+    S(rest) ->
+      match table
+        [] ->
+          reflexive(True())
+        [head | tail] ->
+          drop_safe(rest, tail, values, and_right(present(apply_lookup(head, values)), all_present(tail, values), safe))
+
+  fn interleave_safe(left: List(Lookup), right: List(Lookup), values: List(Int), lp: Equivalent(Bool, all_present(left, values), True()), rp: Equivalent(Bool, all_present(right, values), True())) -> Equivalent(Bool, all_present(selector_interleave(left, right), values), True()) = match left
+    [] ->
+      reflexive(True())
+    [a | ats] ->
+      match right
+        [] ->
+          reflexive(True())
+        [b | bts] ->
+          and_both_true(present(apply_lookup(a, values)), present(apply_lookup(b, values)) and all_present(selector_interleave(ats, bts), values), and_left(present(apply_lookup(a, values)), all_present(ats, values), lp), and_both_true(present(apply_lookup(b, values)), all_present(selector_interleave(ats, bts), values), and_left(present(apply_lookup(b, values)), all_present(bts, values), rp), interleave_safe(ats, bts, values, and_right(present(apply_lookup(a, values)), all_present(ats, values), lp), and_right(present(apply_lookup(b, values)), all_present(bts, values), rp))))
+
+  fn reorder_safe(table: List(Lookup), width: Nat, blocks: Nat, values: List(Int), safe: Equivalent(Bool, all_present(table, values), True())) -> Equivalent(Bool, all_present(reorder_chunks(table, width, blocks), values), True()) = match blocks
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      append_safe(selector_interleave(take_selectors(width, table), take_selectors(width, drop_selectors(width, table))), reorder_chunks(drop_selectors(width, drop_selectors(width, table)), width, rest), values, interleave_safe(take_selectors(width, table), take_selectors(width, drop_selectors(width, table)), values, take_safe(width, table, values, safe), take_safe(width, drop_selectors(width, table), values, drop_safe(width, table, values, safe))), reorder_safe(drop_selectors(width, drop_selectors(width, table)), width, rest, values, drop_safe(width, drop_selectors(width, table), values, drop_safe(width, table, values, safe))))
+
+  fn reverse_safe(table: List(Lookup), acc: List(Lookup), values: List(Int), tp: Equivalent(Bool, all_present(table, values), True()), ap: Equivalent(Bool, all_present(acc, values), True())) -> Equivalent(Bool, all_present(reverse_selectors(table, acc), values), True()) = match table
+    [] ->
+      ap
+    [head | tail] ->
+      reverse_safe(tail, [head | acc], values, and_right(present(apply_lookup(head, values)), all_present(tail, values), tp), and_both_true(present(apply_lookup(head, values)), all_present(acc, values), and_left(present(apply_lookup(head, values)), all_present(tail, values), tp), ap))
+
+  fn stage_table_coupling(level: Level) -> Equivalent(List(Lookup), stage_selectors(level), reorder_chunks(native_selectors(0, nat256()), len_nat(level), blocks_nat(level))) = match level
+    Done       -> reflexive(stage_selectors(Done()))
+    L2(rest)   -> reflexive(stage_selectors(L2(rest)))
+    L4(rest)   -> reflexive(stage_selectors(L4(rest)))
+    L8(rest)   -> reflexive(stage_selectors(L8(rest)))
+    L16(rest)  -> reflexive(stage_selectors(L16(rest)))
+    L32(rest)  -> reflexive(stage_selectors(L32(rest)))
+    L64(rest)  -> reflexive(stage_selectors(L64(rest)))
+    L128(rest) -> reflexive(stage_selectors(L128(rest)))
+
+  fn forward_root_coupling(level: Level) -> Equivalent(List(Lookup), forward_root_selectors(forward_k(level), blocks_nat(level)), take_selectors(blocks_nat(level), drop_selectors(root_offset(level), native_selectors(0, nat128())))) = match level
+    Done       -> reflexive(forward_root_selectors(forward_k(Done()), blocks_nat(Done())))
+    L2(rest)   -> reflexive(forward_root_selectors(forward_k(L2(rest)), blocks_nat(L2(rest))))
+    L4(rest)   -> reflexive(forward_root_selectors(forward_k(L4(rest)), blocks_nat(L4(rest))))
+    L8(rest)   -> reflexive(forward_root_selectors(forward_k(L8(rest)), blocks_nat(L8(rest))))
+    L16(rest)  -> reflexive(forward_root_selectors(forward_k(L16(rest)), blocks_nat(L16(rest))))
+    L32(rest)  -> reflexive(forward_root_selectors(forward_k(L32(rest)), blocks_nat(L32(rest))))
+    L64(rest)  -> reflexive(forward_root_selectors(forward_k(L64(rest)), blocks_nat(L64(rest))))
+    L128(rest) -> reflexive(forward_root_selectors(forward_k(L128(rest)), blocks_nat(L128(rest))))
+
+  fn inverse_root_coupling(level: Level) -> Equivalent(List(Lookup), inverse_root_selectors(inverse_k(level), blocks_nat(level)), reverse_selectors(take_selectors(blocks_nat(level), drop_selectors(root_offset(level), native_selectors(0, nat128()))), Nil())) = match level
+    Done       -> reflexive(inverse_root_selectors(inverse_k(Done()), blocks_nat(Done())))
+    L2(rest)   -> reflexive(inverse_root_selectors(inverse_k(L2(rest)), blocks_nat(L2(rest))))
+    L4(rest)   -> reflexive(inverse_root_selectors(inverse_k(L4(rest)), blocks_nat(L4(rest))))
+    L8(rest)   -> reflexive(inverse_root_selectors(inverse_k(L8(rest)), blocks_nat(L8(rest))))
+    L16(rest)  -> reflexive(inverse_root_selectors(inverse_k(L16(rest)), blocks_nat(L16(rest))))
+    L32(rest)  -> reflexive(inverse_root_selectors(inverse_k(L32(rest)), blocks_nat(L32(rest))))
+    L64(rest)  -> reflexive(inverse_root_selectors(inverse_k(L64(rest)), blocks_nat(L64(rest))))
+    L128(rest) -> reflexive(inverse_root_selectors(inverse_k(L128(rest)), blocks_nat(L128(rest))))
+
+  fn stage_coefficients_safe(values: List(Int), level: Level, shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, all_present(stage_selectors(level), values), True()) = trans(cong(fn(table) -> all_present(table, values), stage_table_coupling(level)), reorder_safe(native_selectors(0, nat256()), len_nat(level), blocks_nat(level), values, native_coefficient_table_present(values, shape)))
+
+  fn stage_forward_roots_safe(values: List(Int), level: Level, shape: Equivalent(Nat, list_nat_len(values), nat128())) -> Equivalent(Bool, all_present(forward_root_selectors(forward_k(level), blocks_nat(level)), values), True()) = trans(cong(fn(table) -> all_present(table, values), forward_root_coupling(level)), take_safe(blocks_nat(level), drop_selectors(root_offset(level), native_selectors(0, nat128())), values, drop_safe(root_offset(level), native_selectors(0, nat128()), values, native_root_table_present(values, shape))))
+
+  fn stage_inverse_roots_safe(values: List(Int), level: Level, shape: Equivalent(Nat, list_nat_len(values), nat128())) -> Equivalent(Bool, all_present(inverse_root_selectors(inverse_k(level), blocks_nat(level)), values), True()) = trans(cong(fn(table) -> all_present(table, values), inverse_root_coupling(level)), reverse_safe(take_selectors(blocks_nat(level), drop_selectors(root_offset(level), native_selectors(0, nat128()))), Nil(), values, take_safe(blocks_nat(level), drop_selectors(root_offset(level), native_selectors(0, nat128())), values, drop_safe(root_offset(level), native_selectors(0, nat128()), values, native_root_table_present(values, shape))), reflexive(True())))
+
+  fn forward_worker_reads(values: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat, shape: Equivalent(Nat, list_nat_len(values), nat256()), safe: (xs: List(Int)) -> (Equivalent(Nat, list_nat_len(xs), nat256())) -> Equivalent(Bool, all_present(butterfly_selectors(start, j, width, remaining), xs), True())) -> Equivalent(Bool, forward_reads_present(values, z, start, j, width, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let lo = butterfly_lo(start, j)
+      let hi = butterfly_hi(start, j, width)
+      let next_j = butterfly_next_j(j)
+      let tail_table = butterfly_selectors(start, next_j, width, rest)
+      let initial = safe(values, shape)
+      let rest_ok = and_right(present(at(values, lo)), present(at(values, hi)) and all_present(tail_table, values), initial)
+      let next_values = ntt_butterfly_step(values, z, start, j, width)
+      let next_shape = trans(forward_step_length(values, z, start, j, width), shape)
+      let next = forward_worker_reads(next_values, z, start, next_j, width, rest, next_shape, fn(xs) -> fn(xs_shape) -> and_right(present(at(xs, hi)), all_present(tail_table, xs), and_right(present(at(xs, lo)), present(at(xs, hi)) and all_present(tail_table, xs), safe(xs, xs_shape))))
+      and_both_true(present(at(values, lo)), present(at(values, hi)) and forward_reads_present(next_values, z, start, next_j, width, rest), and_left(present(at(values, lo)), present(at(values, hi)) and all_present(tail_table, values), initial), and_both_true(present(at(values, hi)), forward_reads_present(next_values, z, start, next_j, width, rest), and_left(present(at(values, hi)), all_present(tail_table, values), rest_ok), next))
+
+  fn inverse_worker_reads(values: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat, shape: Equivalent(Nat, list_nat_len(values), nat256()), safe: (xs: List(Int)) -> (Equivalent(Nat, list_nat_len(xs), nat256())) -> Equivalent(Bool, all_present(butterfly_selectors(start, j, width, remaining), xs), True())) -> Equivalent(Bool, inverse_reads_present(values, z, start, j, width, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let lo = butterfly_lo(start, j)
+      let hi = butterfly_hi(start, j, width)
+      let next_j = butterfly_next_j(j)
+      let tail_table = butterfly_selectors(start, next_j, width, rest)
+      let initial = safe(values, shape)
+      let rest_ok = and_right(present(at(values, lo)), present(at(values, hi)) and all_present(tail_table, values), initial)
+      let next_values = inv_ntt_butterfly_step(values, z, start, j, width)
+      let next_shape = trans(inverse_step_length(values, z, start, j, width), shape)
+      let next = inverse_worker_reads(next_values, z, start, next_j, width, rest, next_shape, fn(xs) -> fn(xs_shape) -> and_right(present(at(xs, hi)), all_present(tail_table, xs), and_right(present(at(xs, lo)), present(at(xs, hi)) and all_present(tail_table, xs), safe(xs, xs_shape))))
+      and_both_true(present(at(values, lo)), present(at(values, hi)) and inverse_reads_present(next_values, z, start, next_j, width, rest), and_left(present(at(values, lo)), present(at(values, hi)) and all_present(tail_table, values), initial), and_both_true(present(at(values, hi)), inverse_reads_present(next_values, z, start, next_j, width, rest), and_left(present(at(values, hi)), all_present(tail_table, values), rest_ok), next))
+
+  fn forward_pass_success(values: List(Int), roots: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat, shape: Equivalent(Nat, list_nat_len(values), nat256()), safe: (xs: List(Int)) -> (Equivalent(Nat, list_nat_len(xs), nat256())) -> Equivalent(Bool, all_present(pass_selectors(width, steps, start, remaining), xs), True()), roots_safe: Equivalent(Bool, all_present(forward_root_selectors(k, remaining), roots), True())) -> Equivalent(Bool, forward_pass_reads(values, roots, width, steps, k, start, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let z = zeta_at(roots, k)
+      let block = butterfly_selectors(start, 0, width, steps)
+      let tail = pass_selectors(width, steps, block_next_start(start, width), rest)
+      let inner = forward_worker_reads(values, z, start, 0, width, steps, shape, fn(xs) -> fn(xs_shape) -> append_left_safe(block, tail, xs, safe(xs, xs_shape)))
+      let next_values = ntt_butterflies(values, z, start, 0, width, steps)
+      let next_shape = trans(ntt_butterflies_length(values, z, start, 0, width, steps), shape)
+      let root = present(at(roots, k))
+      let tail_roots = all_present(forward_root_selectors(forward_next_k(k), rest), roots)
+      let next = forward_pass_success(next_values, roots, width, steps, forward_next_k(k), block_next_start(start, width), rest, next_shape, fn(xs) -> fn(xs_shape) -> append_right_safe(block, tail, xs, safe(xs, xs_shape)), and_right(root, tail_roots, roots_safe))
+      and_both_true(root, forward_reads_present(values, z, start, 0, width, steps) and forward_pass_reads(next_values, roots, width, steps, forward_next_k(k), block_next_start(start, width), rest), and_left(root, tail_roots, roots_safe), and_both_true(forward_reads_present(values, z, start, 0, width, steps), forward_pass_reads(next_values, roots, width, steps, forward_next_k(k), block_next_start(start, width), rest), inner, next))
+
+  fn inverse_pass_success(values: List(Int), roots: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat, shape: Equivalent(Nat, list_nat_len(values), nat256()), safe: (xs: List(Int)) -> (Equivalent(Nat, list_nat_len(xs), nat256())) -> Equivalent(Bool, all_present(pass_selectors(width, steps, start, remaining), xs), True()), roots_safe: Equivalent(Bool, all_present(inverse_root_selectors(k, remaining), roots), True())) -> Equivalent(Bool, inverse_pass_reads(values, roots, width, steps, k, start, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let z = zeta_at(roots, k)
+      let block = butterfly_selectors(start, 0, width, steps)
+      let tail = pass_selectors(width, steps, block_next_start(start, width), rest)
+      let inner = inverse_worker_reads(values, z, start, 0, width, steps, shape, fn(xs) -> fn(xs_shape) -> append_left_safe(block, tail, xs, safe(xs, xs_shape)))
+      let next_values = inv_ntt_butterflies(values, z, start, 0, width, steps)
+      let next_shape = trans(inv_ntt_butterflies_length(values, z, start, 0, width, steps), shape)
+      let root = present(at(roots, k))
+      let tail_roots = all_present(inverse_root_selectors(inverse_next_k(k), rest), roots)
+      let next = inverse_pass_success(next_values, roots, width, steps, inverse_next_k(k), block_next_start(start, width), rest, next_shape, fn(xs) -> fn(xs_shape) -> append_right_safe(block, tail, xs, safe(xs, xs_shape)), and_right(root, tail_roots, roots_safe))
+      and_both_true(root, inverse_reads_present(values, z, start, 0, width, steps) and inverse_pass_reads(next_values, roots, width, steps, inverse_next_k(k), block_next_start(start, width), rest), and_left(root, tail_roots, roots_safe), and_both_true(inverse_reads_present(values, z, start, 0, width, steps), inverse_pass_reads(next_values, roots, width, steps, inverse_next_k(k), block_next_start(start, width), rest), inner, next))
+
+  fn forward_stage_success(values: List(Int), roots: List(Int), level: Level, shape: Equivalent(Nat, list_nat_len(values), nat256()), root_shape: Equivalent(Nat, list_nat_len(roots), nat128())) -> Equivalent(Bool, forward_stage_reads(values, roots, level), True()) = forward_pass_success(values, roots, len(level), len_nat(level), forward_k(level), 0, blocks_nat(level), shape, fn(xs) -> fn(xs_shape) -> stage_coefficients_safe(xs, level, xs_shape), stage_forward_roots_safe(roots, level, root_shape))
+
+  fn inverse_stage_success(values: List(Int), roots: List(Int), level: Level, shape: Equivalent(Nat, list_nat_len(values), nat256()), root_shape: Equivalent(Nat, list_nat_len(roots), nat128())) -> Equivalent(Bool, inverse_stage_reads(values, roots, level), True()) = inverse_pass_success(values, roots, len(level), len_nat(level), inverse_k(level), 0, blocks_nat(level), shape, fn(xs) -> fn(xs_shape) -> stage_coefficients_safe(xs, level, xs_shape), stage_inverse_roots_safe(roots, level, root_shape))
+
+  fn forward_schedule_success(values: List(Int), roots: List(Int), level: Level, shape: Equivalent(Nat, list_nat_len(values), nat256()), root_shape: Equivalent(Nat, list_nat_len(roots), nat128())) -> Equivalent(Bool, forward_schedule_reads(values, roots, level), True()) = match level
+    Done() ->
+      reflexive(True())
+    L2(rest) ->
+      and_both_true(forward_stage_reads(values, roots, L2(rest)), forward_schedule_reads(ntt_stage(values, roots, L2(rest)), roots, rest), forward_stage_success(values, roots, L2(rest), shape, root_shape), forward_schedule_success(ntt_stage(values, roots, L2(rest)), roots, rest, trans(ntt_stage_length(values, roots, L2(rest)), shape), root_shape))
+    L4(rest) ->
+      and_both_true(forward_stage_reads(values, roots, L4(rest)), forward_schedule_reads(ntt_stage(values, roots, L4(rest)), roots, rest), forward_stage_success(values, roots, L4(rest), shape, root_shape), forward_schedule_success(ntt_stage(values, roots, L4(rest)), roots, rest, trans(ntt_stage_length(values, roots, L4(rest)), shape), root_shape))
+    L8(rest) ->
+      and_both_true(forward_stage_reads(values, roots, L8(rest)), forward_schedule_reads(ntt_stage(values, roots, L8(rest)), roots, rest), forward_stage_success(values, roots, L8(rest), shape, root_shape), forward_schedule_success(ntt_stage(values, roots, L8(rest)), roots, rest, trans(ntt_stage_length(values, roots, L8(rest)), shape), root_shape))
+    L16(rest) ->
+      and_both_true(forward_stage_reads(values, roots, L16(rest)), forward_schedule_reads(ntt_stage(values, roots, L16(rest)), roots, rest), forward_stage_success(values, roots, L16(rest), shape, root_shape), forward_schedule_success(ntt_stage(values, roots, L16(rest)), roots, rest, trans(ntt_stage_length(values, roots, L16(rest)), shape), root_shape))
+    L32(rest) ->
+      and_both_true(forward_stage_reads(values, roots, L32(rest)), forward_schedule_reads(ntt_stage(values, roots, L32(rest)), roots, rest), forward_stage_success(values, roots, L32(rest), shape, root_shape), forward_schedule_success(ntt_stage(values, roots, L32(rest)), roots, rest, trans(ntt_stage_length(values, roots, L32(rest)), shape), root_shape))
+    L64(rest) ->
+      and_both_true(forward_stage_reads(values, roots, L64(rest)), forward_schedule_reads(ntt_stage(values, roots, L64(rest)), roots, rest), forward_stage_success(values, roots, L64(rest), shape, root_shape), forward_schedule_success(ntt_stage(values, roots, L64(rest)), roots, rest, trans(ntt_stage_length(values, roots, L64(rest)), shape), root_shape))
+    L128(rest) ->
+      and_both_true(forward_stage_reads(values, roots, L128(rest)), forward_schedule_reads(ntt_stage(values, roots, L128(rest)), roots, rest), forward_stage_success(values, roots, L128(rest), shape, root_shape), forward_schedule_success(ntt_stage(values, roots, L128(rest)), roots, rest, trans(ntt_stage_length(values, roots, L128(rest)), shape), root_shape))
+
+  fn inverse_schedule_success(values: List(Int), roots: List(Int), level: Level, shape: Equivalent(Nat, list_nat_len(values), nat256()), root_shape: Equivalent(Nat, list_nat_len(roots), nat128())) -> Equivalent(Bool, inverse_schedule_reads(values, roots, level), True()) = match level
+    Done() ->
+      reflexive(True())
+    L2(rest) ->
+      and_both_true(inverse_stage_reads(values, roots, L2(rest)), inverse_schedule_reads(inv_ntt_stage(values, roots, L2(rest)), roots, rest), inverse_stage_success(values, roots, L2(rest), shape, root_shape), inverse_schedule_success(inv_ntt_stage(values, roots, L2(rest)), roots, rest, trans(inv_ntt_stage_length(values, roots, L2(rest)), shape), root_shape))
+    L4(rest) ->
+      and_both_true(inverse_stage_reads(values, roots, L4(rest)), inverse_schedule_reads(inv_ntt_stage(values, roots, L4(rest)), roots, rest), inverse_stage_success(values, roots, L4(rest), shape, root_shape), inverse_schedule_success(inv_ntt_stage(values, roots, L4(rest)), roots, rest, trans(inv_ntt_stage_length(values, roots, L4(rest)), shape), root_shape))
+    L8(rest) ->
+      and_both_true(inverse_stage_reads(values, roots, L8(rest)), inverse_schedule_reads(inv_ntt_stage(values, roots, L8(rest)), roots, rest), inverse_stage_success(values, roots, L8(rest), shape, root_shape), inverse_schedule_success(inv_ntt_stage(values, roots, L8(rest)), roots, rest, trans(inv_ntt_stage_length(values, roots, L8(rest)), shape), root_shape))
+    L16(rest) ->
+      and_both_true(inverse_stage_reads(values, roots, L16(rest)), inverse_schedule_reads(inv_ntt_stage(values, roots, L16(rest)), roots, rest), inverse_stage_success(values, roots, L16(rest), shape, root_shape), inverse_schedule_success(inv_ntt_stage(values, roots, L16(rest)), roots, rest, trans(inv_ntt_stage_length(values, roots, L16(rest)), shape), root_shape))
+    L32(rest) ->
+      and_both_true(inverse_stage_reads(values, roots, L32(rest)), inverse_schedule_reads(inv_ntt_stage(values, roots, L32(rest)), roots, rest), inverse_stage_success(values, roots, L32(rest), shape, root_shape), inverse_schedule_success(inv_ntt_stage(values, roots, L32(rest)), roots, rest, trans(inv_ntt_stage_length(values, roots, L32(rest)), shape), root_shape))
+    L64(rest) ->
+      and_both_true(inverse_stage_reads(values, roots, L64(rest)), inverse_schedule_reads(inv_ntt_stage(values, roots, L64(rest)), roots, rest), inverse_stage_success(values, roots, L64(rest), shape, root_shape), inverse_schedule_success(inv_ntt_stage(values, roots, L64(rest)), roots, rest, trans(inv_ntt_stage_length(values, roots, L64(rest)), shape), root_shape))
+    L128(rest) ->
+      and_both_true(inverse_stage_reads(values, roots, L128(rest)), inverse_schedule_reads(inv_ntt_stage(values, roots, L128(rest)), roots, rest), inverse_stage_success(values, roots, L128(rest), shape, root_shape), inverse_schedule_success(inv_ntt_stage(values, roots, L128(rest)), roots, rest, trans(inv_ntt_stage_length(values, roots, L128(rest)), shape), root_shape))
+
+  fn ntt_reads_success(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, ntt_reads_present(values), True()) = forward_schedule_success(values, zetas(), forward(), shape, zetas_length())
+
+  fn inv_ntt_reads_success(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, inv_ntt_reads_present(values), True()) = inverse_schedule_success(values, zetas(), backward(), shape, zetas_length())
+
+  fn forward_block_read_defaults(values: List(Int), roots: List(Int), k: Int, start: Int, width: Int, steps: Nat, dl: Int, dh: Int, dr: Int, root_ok: Equivalent(Bool, present(at(roots, k)), True()), safe: Equivalent(Bool, forward_reads_present(values, zeta_at(roots, k), start, 0, width, steps), True())) -> Equivalent(List(Int), ntt_butterflies(values, zeta_at(roots, k), start, 0, width, steps), forward_defaults_worker(values, nth(roots, k, dr), start, 0, width, steps, dl, dh)) = trans(forward_worker_defaults(values, zeta_at(roots, k), start, 0, width, steps, dl, dh, safe), cong(fn(z) -> forward_defaults_worker(values, z, start, 0, width, steps, dl, dh), read_defaults_same(roots, k, 1, dr, root_ok)))
+
+  fn forward_pass_defaults(values: List(Int), roots: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat, dl: Int, dh: Int, dr: Int, safe: Equivalent(Bool, forward_pass_reads(values, roots, width, steps, k, start, remaining), True())) -> Equivalent(List(Int), ntt_pass(values, roots, width, steps, k, start, remaining), forward_defaults_pass(values, roots, width, steps, k, start, remaining, dl, dh, dr)) = match remaining
+    Z() ->
+      reflexive(values)
+    S(rest) ->
+      let z = zeta_at(roots, k)
+      let inner = forward_reads_present(values, z, start, 0, width, steps)
+      let next_values = ntt_butterflies(values, z, start, 0, width, steps)
+      let tail = forward_pass_reads(next_values, roots, width, steps, forward_next_k(k), block_next_start(start, width), rest)
+      let root = present(at(roots, k))
+      let rest_ok = and_right(root, inner and tail, safe)
+      let block_same = forward_block_read_defaults(values, roots, k, start, width, steps, dl, dh, dr, and_left(root, inner and tail, safe), and_left(inner, tail, rest_ok))
+      let next = forward_pass_defaults(next_values, roots, width, steps, forward_next_k(k), block_next_start(start, width), rest, dl, dh, dr, and_right(inner, tail, rest_ok))
+      trans(ntt_pass.S(rest, values, roots, width, steps, k, start), trans(next, cong(fn(state) -> forward_defaults_pass(state, roots, width, steps, forward_next_k(k), block_next_start(start, width), rest, dl, dh, dr), block_same)))
+
+  fn forward_stage_defaults_from_reads(values: List(Int), roots: List(Int), level: Level, dl: Int, dh: Int, dr: Int, safe: Equivalent(Bool, forward_stage_reads(values, roots, level), True())) -> Equivalent(List(Int), ntt_stage(values, roots, level), forward_defaults_stage(values, roots, level, dl, dh, dr)) = forward_pass_defaults(values, roots, len(level), len_nat(level), forward_k(level), 0, blocks_nat(level), dl, dh, dr, safe)
+
+  fn forward_stage_defaults(values: List(Int), roots: List(Int), level: Level, dl: Int, dh: Int, dr: Int, shape: Equivalent(Nat, list_nat_len(values), nat256()), root_shape: Equivalent(Nat, list_nat_len(roots), nat128())) -> Equivalent(List(Int), ntt_stage(values, roots, level), forward_defaults_stage(values, roots, level, dl, dh, dr)) = forward_stage_defaults_from_reads(values, roots, level, dl, dh, dr, forward_stage_success(values, roots, level, shape, root_shape))
+
+  fn inverse_block_read_defaults(values: List(Int), roots: List(Int), k: Int, start: Int, width: Int, steps: Nat, dl: Int, dh: Int, dr: Int, root_ok: Equivalent(Bool, present(at(roots, k)), True()), safe: Equivalent(Bool, inverse_reads_present(values, zeta_at(roots, k), start, 0, width, steps), True())) -> Equivalent(List(Int), inv_ntt_butterflies(values, zeta_at(roots, k), start, 0, width, steps), inverse_defaults_worker(values, nth(roots, k, dr), start, 0, width, steps, dl, dh)) = trans(inverse_worker_defaults(values, zeta_at(roots, k), start, 0, width, steps, dl, dh, safe), cong(fn(z) -> inverse_defaults_worker(values, z, start, 0, width, steps, dl, dh), read_defaults_same(roots, k, 1, dr, root_ok)))
+
+  fn inverse_pass_defaults(values: List(Int), roots: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat, dl: Int, dh: Int, dr: Int, safe: Equivalent(Bool, inverse_pass_reads(values, roots, width, steps, k, start, remaining), True())) -> Equivalent(List(Int), inv_ntt_pass(values, roots, width, steps, k, start, remaining), inverse_defaults_pass(values, roots, width, steps, k, start, remaining, dl, dh, dr)) = match remaining
+    Z() ->
+      reflexive(values)
+    S(rest) ->
+      let z = zeta_at(roots, k)
+      let inner = inverse_reads_present(values, z, start, 0, width, steps)
+      let next_values = inv_ntt_butterflies(values, z, start, 0, width, steps)
+      let tail = inverse_pass_reads(next_values, roots, width, steps, inverse_next_k(k), block_next_start(start, width), rest)
+      let root = present(at(roots, k))
+      let rest_ok = and_right(root, inner and tail, safe)
+      let block_same = inverse_block_read_defaults(values, roots, k, start, width, steps, dl, dh, dr, and_left(root, inner and tail, safe), and_left(inner, tail, rest_ok))
+      let next = inverse_pass_defaults(next_values, roots, width, steps, inverse_next_k(k), block_next_start(start, width), rest, dl, dh, dr, and_right(inner, tail, rest_ok))
+      trans(inv_ntt_pass.S(rest, values, roots, width, steps, k, start), trans(next, cong(fn(state) -> inverse_defaults_pass(state, roots, width, steps, inverse_next_k(k), block_next_start(start, width), rest, dl, dh, dr), block_same)))
+
+  fn inverse_stage_defaults_from_reads(values: List(Int), roots: List(Int), level: Level, dl: Int, dh: Int, dr: Int, safe: Equivalent(Bool, inverse_stage_reads(values, roots, level), True())) -> Equivalent(List(Int), inv_ntt_stage(values, roots, level), inverse_defaults_stage(values, roots, level, dl, dh, dr)) = inverse_pass_defaults(values, roots, len(level), len_nat(level), inverse_k(level), 0, blocks_nat(level), dl, dh, dr, safe)
+
+  fn inverse_stage_defaults(values: List(Int), roots: List(Int), level: Level, dl: Int, dh: Int, dr: Int, shape: Equivalent(Nat, list_nat_len(values), nat256()), root_shape: Equivalent(Nat, list_nat_len(roots), nat128())) -> Equivalent(List(Int), inv_ntt_stage(values, roots, level), inverse_defaults_stage(values, roots, level, dl, dh, dr)) = inverse_stage_defaults_from_reads(values, roots, level, dl, dh, dr, inverse_stage_success(values, roots, level, shape, root_shape))

@@ -1,0 +1,98 @@
+mod MlKem.NttRefinementTest
+  use Std.Test
+
+  use Std.List
+
+  use Std.Nat
+
+  use Std.Int
+
+  use MlKem.NttStages
+
+  use MlKem.Ntt
+
+  use MlKem.LookupDomain
+
+  use MlKem.NttRefinement
+
+  fn test_forward_first_boundary_defaults() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(ntt_butterfly_step(values, 1729, 0, 0, 128), forward_defaults_step(values, 1729, 0, 0, 128, -9999, 9999))
+
+  fn test_inverse_first_boundary_defaults() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(inv_ntt_butterfly_step(values, 1729, 0, 0, 128), inverse_defaults_step(values, 1729, 0, 0, 128, -9999, 9999))
+
+  fn test_forward_last_boundary_defaults() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(ntt_butterfly_step(values, 1729, 0, 127, 128), forward_defaults_step(values, 1729, 0, 127, 128, -7, 13))
+
+  fn test_inverse_last_boundary_defaults() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(inv_ntt_butterfly_step(values, 1729, 0, 127, 128), inverse_defaults_step(values, 1729, 0, 127, 128, -7, 13))
+
+  fn test_forward_full_butterfly_worker_defaults() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(ntt_butterflies(values, 1729, 0, 0, 128, nat128()), forward_defaults_worker(values, 1729, 0, 0, 128, nat128(), -9999, 9999))
+
+  fn test_inverse_full_butterfly_worker_defaults() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(inv_ntt_butterflies(values, 1729, 0, 0, 128, nat128()), inverse_defaults_worker(values, 1729, 0, 0, 128, nat128(), -9999, 9999))
+
+  fn test_forward_trace_follows_updated_states() -> Unit = Std.Test.assert(forward_reads_present(coefficients(nat256()), 1729, 0, 0, 128, nat128()))
+
+  fn test_inverse_trace_follows_updated_states() -> Unit = Std.Test.assert(inverse_reads_present(coefficients(nat256()), 1729, 0, 0, 128, nat128()))
+
+  fn test_zero_references_match_all_input_shapes() -> Unit = Std.Test.assert(reference_cases(inputs()))
+
+  fn test_empty_forward_trace_rejects_missing_reads() -> Unit = Std.Test.assert_eq(forward_reads_present([], 2, 0, 0, 1, nat1()), false)
+
+  fn test_short_inverse_trace_rejects_missing_high() -> Unit = Std.Test.assert_eq(inverse_reads_present([3], 2, 0, 0, 1, nat1()), false)
+
+  fn test_forward_missing_high_changes_output() -> Unit = Std.Test.assert_eq(forward_defaults_step([3], 2, 0, 0, 1, 0, 5), [13])
+
+  fn test_inverse_missing_high_changes_output() -> Unit = Std.Test.assert_eq(inverse_defaults_step([3], 2, 0, 0, 1, 0, 5), [8])
+
+  fn test_forward_missing_low_changes_output() -> Unit = Std.Test.assert_eq(forward_defaults_step([3], 2, 0, 1, -1, 5, 0), [3328])
+
+  fn test_inverse_missing_low_changes_output() -> Unit = Std.Test.assert_eq(inverse_defaults_step([3], 2, 0, 1, -1, 5, 0), [3325])
+
+  fn test_overlapping_forward_updates_keep_order() -> Unit = Std.Test.assert_eq(forward_defaults_step([3], 2, 0, 0, 0, 7, 11), [9])
+
+  fn test_overlapping_inverse_updates_keep_order() -> Unit = Std.Test.assert_eq(inverse_defaults_step([3], 2, 0, 0, 0, 7, 11), [0])
+
+  fn test_zero_fuel_ignores_all_unused_indices() -> Unit = Std.Test.assert_eq(forward_defaults_worker([3], 2, -99, -99, -99, Z(), 7, 11), [3])
+
+  fn test_zero_fuel_inverse_ignores_all_unused_indices() -> Unit = Std.Test.assert_eq(inverse_defaults_worker([3], 2, -99, -99, -99, Z(), 7, 11), [3])
+
+  fn test_root_boundary_defaults_are_unobservable() -> Unit =
+    let roots = zetas()
+    Std.Test.assert(zeta_at(roots, 1) == nth(roots, 1, -9999) and zeta_at(roots, 127) == nth(roots, 127, 9999))
+
+  fn test_missing_root_default_is_observable() -> Unit = Std.Test.assert(zeta_at(empty(), 0) == 1 and nth(empty(), 0, 9) == 9)
+
+  fn test_selector_membership_matches_native_boundary() -> Unit = Std.Test.assert_eq(apply_lookup(selector_at(native_selectors(0, nat256()), previous_nat(nat256())), coefficients(nat256())), at(coefficients(nat256()), 255))
+
+  fn test_forward_root_and_coefficient_defaults_together() -> Unit =
+    let values = coefficients(nat256())
+    let roots = zetas()
+    Std.Test.assert_eq(ntt_butterflies(values, zeta_at(roots, 1), 0, 0, 128, nat128()), forward_defaults_worker(values, nth(roots, 1, -9999), 0, 0, 128, nat128(), -7, 13))
+
+  fn test_inverse_root_and_coefficient_defaults_together() -> Unit =
+    let values = coefficients(nat256())
+    let roots = zetas()
+    Std.Test.assert_eq(inv_ntt_butterflies(values, zeta_at(roots, 127), 0, 0, 2, nat2()), inverse_defaults_worker(values, nth(roots, 127, -9999), 0, 0, 2, nat2(), -7, 13))
+
+  local fn empty() -> List(Int) = []
+
+  local fn coefficients(remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [FromNat(rest) * 31 - 10000 | coefficients(rest)]
+
+  local fn inputs() -> List(List(Int)) = [[], [3], [3, 7], coefficients(previous_nat(nat256())), coefficients(nat256()), coefficients(S(nat256()))]
+
+  local fn reference_cases(cases: List(List(Int))) -> Bool = match cases
+    [] ->
+      true
+    [values | rest] ->
+      ntt_butterflies(values, 2, 0, 0, 2, nat2()) == forward_defaults_worker(values, 2, 0, 0, 2, nat2(), 0, 0) and inv_ntt_butterflies(values, 2, 0, 0, 2, nat2()) == inverse_defaults_worker(values, 2, 0, 0, 2, nat2(), 0, 0) and ntt_butterflies(values, 2, -1, 0, -1, nat2()) == forward_defaults_worker(values, 2, -1, 0, -1, nat2(), 0, 0) and inv_ntt_butterflies(values, 2, -1, 0, -1, nat2()) == inverse_defaults_worker(values, 2, -1, 0, -1, nat2(), 0, 0) and reference_cases(rest)

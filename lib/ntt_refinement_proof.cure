@@ -1,0 +1,136 @@
+proof MlKem.NttRefinementProof
+  ## Conditional actual forward/inverse-worker and root fallback equalities.
+  ## Membership and successful-read premises are checked, not runtime tokens.
+  ## Whole-schedule premise discharge and universal primitive arithmetic remain open.
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Option
+
+  use Std.Nat
+
+  use Std.Equivalent
+
+  use Std.Proof.IntOrder
+
+  use MlKem.ModQ
+
+  use MlKem.NttStages
+
+  use MlKem.NttIndices
+
+  use MlKem.Ntt
+
+  use MlKem.LookupModel
+
+  use MlKem.LookupProof
+
+  use MlKem.LookupDomain
+
+  use MlKem.LookupDomainProof
+
+  use MlKem.NttRefinement
+
+  fn selector_table_length(index: Int, remaining: Nat) -> Equivalent(Nat, list_nat_len(native_selectors(index, remaining)), remaining) = match remaining
+    Z()     -> reflexive(Z())
+    S(rest) -> cong(S, selector_table_length(index + 1, rest))
+
+  fn selector_member_present(table: List(Lookup), position: Nat, values: List(Int), bound: Equivalent(Bool, lt_nat(position, list_nat_len(table)), True()), safe: Equivalent(Bool, all_present(table, values), True())) -> Equivalent(Bool, present(apply_lookup(selector_at(table, position), values)), True()) = match table
+    [] ->
+      match bound
+    [head | tail] ->
+      match position
+        Z() ->
+          and_left(present(apply_lookup(head, values)), all_present(tail, values), safe)
+        S(previous) ->
+          selector_member_present(tail, previous, values, bound, and_right(present(apply_lookup(head, values)), all_present(tail, values), safe))
+
+  fn native_member_present(values: List(Int), index: Int, position: Nat, size: Nat, safe: Equivalent(Bool, all_present(native_selectors(0, size), values), True()), bound: Equivalent(Bool, lt_nat(position, size), True()), member: Equivalent(Lookup, native_selector(index), selector_at(native_selectors(0, size), position))) -> Equivalent(Bool, present(at(values, index)), True()) =
+    let actual_bound = trans(cong(fn(n) -> lt_nat(position, n), selector_table_length(0, size)), bound)
+    trans(cong(fn(lookup) -> present(apply_lookup(lookup, values)), member), selector_member_present(native_selectors(0, size), position, values, actual_bound, safe))
+
+  fn coefficient_member(values: List(Int), index: Int, position: Nat, shape: Equivalent(Nat, list_nat_len(values), nat256()), bound: Equivalent(Bool, lt_nat(position, nat256()), True()), member: Equivalent(Lookup, native_selector(index), selector_at(native_selectors(0, nat256()), position))) -> Equivalent(Bool, present(at(values, index)), True()) = native_member_present(values, index, position, nat256(), native_coefficient_table_present(values, shape), bound, member)
+
+  fn root_member(values: List(Int), index: Int, position: Nat, shape: Equivalent(Nat, list_nat_len(values), nat128()), bound: Equivalent(Bool, lt_nat(position, nat128()), True()), member: Equivalent(Lookup, native_selector(index), selector_at(native_selectors(0, nat128()), position))) -> Equivalent(Bool, present(at(values, index)), True()) = native_member_present(values, index, position, nat128(), native_root_table_present(values, shape), bound, member)
+
+  fn read_defaults_same(values: List(Int), index: Int, first: Int, second: Int, found: Equivalent(Bool, present(at(values, index)), True())) -> Equivalent(Int, nth(values, index, first), nth(values, index, second)) = trans(nth_is_at_default(values, index, first), trans(present_default_independent(at(values, index), first, second, found), sym(nth_is_at_default(values, index, second))))
+
+  fn binary_reads_cong(operation: (Int, Int) -> List(Int), a: Int, aa: Int, b: Int, bb: Int, pa: Equivalent(Int, a, aa), pb: Equivalent(Int, b, bb)) -> Equivalent(List(Int), operation(a, b), operation(aa, bb)) = match pa
+    reflexive() ->
+      match pb
+        reflexive() -> reflexive(operation(a, b))
+
+  fn forward_step_defaults(values: List(Int), z: Int, start: Int, j: Int, width: Int, dl: Int, dh: Int, low: Equivalent(Bool, present(at(values, butterfly_lo(start, j))), True()), high: Equivalent(Bool, present(at(values, butterfly_hi(start, j, width))), True())) -> Equivalent(List(Int), ntt_butterfly_step(values, z, start, j, width), forward_defaults_step(values, z, start, j, width, dl, dh)) = binary_reads_cong(fn(a, b) -> forward_from_reads(values, z, butterfly_lo(start, j), butterfly_hi(start, j, width), a, b), nth(values, butterfly_lo(start, j), 0), nth(values, butterfly_lo(start, j), dl), nth(values, butterfly_hi(start, j, width), 0), nth(values, butterfly_hi(start, j, width), dh), read_defaults_same(values, butterfly_lo(start, j), 0, dl, low), read_defaults_same(values, butterfly_hi(start, j, width), 0, dh, high))
+
+  fn inverse_step_defaults(values: List(Int), z: Int, start: Int, j: Int, width: Int, dl: Int, dh: Int, low: Equivalent(Bool, present(at(values, butterfly_lo(start, j))), True()), high: Equivalent(Bool, present(at(values, butterfly_hi(start, j, width))), True())) -> Equivalent(List(Int), inv_ntt_butterfly_step(values, z, start, j, width), inverse_defaults_step(values, z, start, j, width, dl, dh)) = binary_reads_cong(fn(a, b) -> inverse_from_reads(values, z, butterfly_lo(start, j), butterfly_hi(start, j, width), a, b), nth(values, butterfly_lo(start, j), 0), nth(values, butterfly_lo(start, j), dl), nth(values, butterfly_hi(start, j, width), 0), nth(values, butterfly_hi(start, j, width), dh), read_defaults_same(values, butterfly_lo(start, j), 0, dl, low), read_defaults_same(values, butterfly_hi(start, j, width), 0, dh, high))
+
+  fn root_default_same(values: List(Int), index: Int, default: Int, position: Nat, shape: Equivalent(Nat, list_nat_len(values), nat128()), bound: Equivalent(Bool, lt_nat(position, nat128()), True()), member: Equivalent(Lookup, native_selector(index), selector_at(native_selectors(0, nat128()), position))) -> Equivalent(Int, zeta_at(values, index), nth(values, index, default)) = read_defaults_same(values, index, 1, default, root_member(values, index, position, shape, bound, member))
+
+  fn forward_worker_defaults(values: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat, dl: Int, dh: Int, safe: Equivalent(Bool, forward_reads_present(values, z, start, j, width, remaining), True())) -> Equivalent(List(Int), ntt_butterflies(values, z, start, j, width, remaining), forward_defaults_worker(values, z, start, j, width, remaining, dl, dh)) = match remaining
+    Z() ->
+      reflexive(values)
+    S(rest) ->
+      let low = present(at(values, butterfly_lo(start, j)))
+      let high = present(at(values, butterfly_hi(start, j, width)))
+      let next_values = ntt_butterfly_step(values, z, start, j, width)
+      let next_j = butterfly_next_j(j)
+      let tail = forward_reads_present(next_values, z, start, next_j, width, rest)
+      let rest_ok = and_right(low, high and tail, safe)
+      let step = forward_step_defaults(values, z, start, j, width, dl, dh, and_left(low, high and tail, safe), and_left(high, tail, rest_ok))
+      let next = forward_worker_defaults(next_values, z, start, next_j, width, rest, dl, dh, and_right(high, tail, rest_ok))
+      trans(ntt_butterflies.S(rest, values, z, start, j, width), trans(next, cong(fn(state) -> forward_defaults_worker(state, z, start, next_j, width, rest, dl, dh), step)))
+
+  fn inverse_worker_defaults(values: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat, dl: Int, dh: Int, safe: Equivalent(Bool, inverse_reads_present(values, z, start, j, width, remaining), True())) -> Equivalent(List(Int), inv_ntt_butterflies(values, z, start, j, width, remaining), inverse_defaults_worker(values, z, start, j, width, remaining, dl, dh)) = match remaining
+    Z() ->
+      reflexive(values)
+    S(rest) ->
+      let low = present(at(values, butterfly_lo(start, j)))
+      let high = present(at(values, butterfly_hi(start, j, width)))
+      let next_values = inv_ntt_butterfly_step(values, z, start, j, width)
+      let next_j = butterfly_next_j(j)
+      let tail = inverse_reads_present(next_values, z, start, next_j, width, rest)
+      let rest_ok = and_right(low, high and tail, safe)
+      let step = inverse_step_defaults(values, z, start, j, width, dl, dh, and_left(low, high and tail, safe), and_left(high, tail, rest_ok))
+      let next = inverse_worker_defaults(next_values, z, start, next_j, width, rest, dl, dh, and_right(high, tail, rest_ok))
+      trans(inv_ntt_butterflies.S(rest, values, z, start, j, width), trans(next, cong(fn(state) -> inverse_defaults_worker(state, z, start, next_j, width, rest, dl, dh), step)))
+
+  fn forward_step_zero(values: List(Int), z: Int, start: Int, j: Int, width: Int) -> Equivalent(List(Int), ntt_butterfly_step(values, z, start, j, width), forward_defaults_step(values, z, start, j, width, 0, 0)) = reflexive(ntt_butterfly_step(values, z, start, j, width))
+
+  fn inverse_step_zero(values: List(Int), z: Int, start: Int, j: Int, width: Int) -> Equivalent(List(Int), inv_ntt_butterfly_step(values, z, start, j, width), inverse_defaults_step(values, z, start, j, width, 0, 0)) = reflexive(inv_ntt_butterfly_step(values, z, start, j, width))
+
+  fn forward_worker_zero(values: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat) -> Equivalent(List(Int), ntt_butterflies(values, z, start, j, width, remaining), forward_defaults_worker(values, z, start, j, width, remaining, 0, 0)) = match remaining
+    Z() ->
+      reflexive(values)
+    S(rest) ->
+      trans(ntt_butterflies.S(rest, values, z, start, j, width), trans(forward_worker_zero(ntt_butterfly_step(values, z, start, j, width), z, start, butterfly_next_j(j), width, rest), cong(fn(state) -> forward_defaults_worker(state, z, start, butterfly_next_j(j), width, rest, 0, 0), forward_step_zero(values, z, start, j, width))))
+
+  fn inverse_worker_zero(values: List(Int), z: Int, start: Int, j: Int, width: Int, remaining: Nat) -> Equivalent(List(Int), inv_ntt_butterflies(values, z, start, j, width, remaining), inverse_defaults_worker(values, z, start, j, width, remaining, 0, 0)) = match remaining
+    Z() ->
+      reflexive(values)
+    S(rest) ->
+      trans(inv_ntt_butterflies.S(rest, values, z, start, j, width), trans(inverse_worker_zero(inv_ntt_butterfly_step(values, z, start, j, width), z, start, butterfly_next_j(j), width, rest), cong(fn(state) -> inverse_defaults_worker(state, z, start, butterfly_next_j(j), width, rest, 0, 0), inverse_step_zero(values, z, start, j, width))))
+
+  fn coefficient_zero_present(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, present(at(values, 0)), True()) = coefficient_member(values, 0, Z(), shape, reflexive(True()), reflexive(native_selector(0)))
+
+  fn coefficient_mid_present(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, present(at(values, 128)), True()) = coefficient_member(values, 128, nat128(), shape, reflexive(True()), reflexive(native_selector(128)))
+
+  fn coefficient_127_present(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, present(at(values, 127)), True()) = coefficient_member(values, 127, previous_nat(nat128()), shape, reflexive(True()), reflexive(native_selector(127)))
+
+  fn coefficient_255_present(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, present(at(values, 255)), True()) = coefficient_member(values, 255, previous_nat(nat256()), shape, reflexive(True()), reflexive(native_selector(255)))
+
+  fn forward_l128_first(values: List(Int), z: Int, dl: Int, dh: Int, shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(List(Int), ntt_butterfly_step(values, z, 0, 0, 128), forward_defaults_step(values, z, 0, 0, 128, dl, dh)) = forward_step_defaults(values, z, 0, 0, 128, dl, dh, coefficient_zero_present(values, shape), coefficient_mid_present(values, shape))
+
+  fn inverse_l128_first(values: List(Int), z: Int, dl: Int, dh: Int, shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(List(Int), inv_ntt_butterfly_step(values, z, 0, 0, 128), inverse_defaults_step(values, z, 0, 0, 128, dl, dh)) = inverse_step_defaults(values, z, 0, 0, 128, dl, dh, coefficient_zero_present(values, shape), coefficient_mid_present(values, shape))
+
+  fn forward_l128_last(values: List(Int), z: Int, dl: Int, dh: Int, shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(List(Int), ntt_butterfly_step(values, z, 0, 127, 128), forward_defaults_step(values, z, 0, 127, 128, dl, dh)) = forward_step_defaults(values, z, 0, 127, 128, dl, dh, coefficient_127_present(values, shape), coefficient_255_present(values, shape))
+
+  fn inverse_l128_last(values: List(Int), z: Int, dl: Int, dh: Int, shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(List(Int), inv_ntt_butterfly_step(values, z, 0, 127, 128), inverse_defaults_step(values, z, 0, 127, 128, dl, dh)) = inverse_step_defaults(values, z, 0, 127, 128, dl, dh, coefficient_127_present(values, shape), coefficient_255_present(values, shape))
+
+  fn root_first_default(values: List(Int), default: Int, shape: Equivalent(Nat, list_nat_len(values), nat128())) -> Equivalent(Int, zeta_at(values, 1), nth(values, 1, default)) = root_default_same(values, 1, default, S(Z()), shape, reflexive(True()), reflexive(native_selector(1)))
+
+  fn root_last_default(values: List(Int), default: Int, shape: Equivalent(Nat, list_nat_len(values), nat128())) -> Equivalent(Int, zeta_at(values, 127), nth(values, 127, default)) = root_default_same(values, 127, default, previous_nat(nat128()), shape, reflexive(True()), reflexive(native_selector(127)))
+
+  fn forward_block_defaults(values: List(Int), roots: List(Int), index: Int, position: Nat, start: Int, j: Int, width: Int, remaining: Nat, dl: Int, dh: Int, dr: Int, root_shape: Equivalent(Nat, list_nat_len(roots), nat128()), bound: Equivalent(Bool, lt_nat(position, nat128()), True()), member: Equivalent(Lookup, native_selector(index), selector_at(native_selectors(0, nat128()), position)), safe: Equivalent(Bool, forward_reads_present(values, zeta_at(roots, index), start, j, width, remaining), True())) -> Equivalent(List(Int), ntt_butterflies(values, zeta_at(roots, index), start, j, width, remaining), forward_defaults_worker(values, nth(roots, index, dr), start, j, width, remaining, dl, dh)) = trans(forward_worker_defaults(values, zeta_at(roots, index), start, j, width, remaining, dl, dh, safe), cong(fn(z) -> forward_defaults_worker(values, z, start, j, width, remaining, dl, dh), root_default_same(roots, index, dr, position, root_shape, bound, member)))
+
+  fn inverse_block_defaults(values: List(Int), roots: List(Int), index: Int, position: Nat, start: Int, j: Int, width: Int, remaining: Nat, dl: Int, dh: Int, dr: Int, root_shape: Equivalent(Nat, list_nat_len(roots), nat128()), bound: Equivalent(Bool, lt_nat(position, nat128()), True()), member: Equivalent(Lookup, native_selector(index), selector_at(native_selectors(0, nat128()), position)), safe: Equivalent(Bool, inverse_reads_present(values, zeta_at(roots, index), start, j, width, remaining), True())) -> Equivalent(List(Int), inv_ntt_butterflies(values, zeta_at(roots, index), start, j, width, remaining), inverse_defaults_worker(values, nth(roots, index, dr), start, j, width, remaining, dl, dh)) = trans(inverse_worker_defaults(values, zeta_at(roots, index), start, j, width, remaining, dl, dh, safe), cong(fn(z) -> inverse_defaults_worker(values, z, start, j, width, remaining, dl, dh), root_default_same(roots, index, dr, position, root_shape, bound, member)))

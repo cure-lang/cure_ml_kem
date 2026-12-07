@@ -1,0 +1,180 @@
+mod MlKem.ScheduleRead
+  ## Proof-side selectors and read traces following actual public NTT states.
+  ## Runtime transforms are unchanged; fallback references stop at pass/stage scope.
+
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Nat
+
+  use MlKem.NttStages
+
+  use MlKem.NttIndices
+
+  use MlKem.Ntt
+
+  use MlKem.LookupDomain
+
+  use MlKem.NttRefinement
+
+  @reducible
+  fn selector_append(left: List(Lookup), right: List(Lookup)) -> List(Lookup) = match left
+    []            -> right
+    [head | tail] -> [head | selector_append(tail, right)]
+
+  @reducible
+  fn drop_selectors(count: Nat, table: List(Lookup)) -> List(Lookup) = match count
+    Z() ->
+      table
+    S(rest) ->
+      match table
+        []            -> []
+        [head | tail] -> drop_selectors(rest, tail)
+
+  @reducible
+  fn selector_interleave(left: List(Lookup), right: List(Lookup)) -> List(Lookup) = match left
+    [] ->
+      []
+    [a | ats] ->
+      match right
+        []        -> []
+        [b | bts] -> [a | [b | selector_interleave(ats, bts)]]
+
+  @reducible
+  fn reorder_chunks(table: List(Lookup), width: Nat, blocks: Nat) -> List(Lookup) = match blocks
+    Z() ->
+      []
+    S(rest) ->
+      selector_append(selector_interleave(take_selectors(width, table), take_selectors(width, drop_selectors(width, table))), reorder_chunks(drop_selectors(width, drop_selectors(width, table)), width, rest))
+
+  @reducible
+  fn butterfly_selectors(start: Int, j: Int, width: Int, remaining: Nat) -> List(Lookup) = match remaining
+    Z() ->
+      []
+    S(rest) ->
+      [native_selector(butterfly_lo(start, j)) | [native_selector(butterfly_hi(start, j, width)) | butterfly_selectors(start, butterfly_next_j(j), width, rest)]]
+
+  @reducible
+  fn pass_selectors(width: Int, steps: Nat, start: Int, remaining: Nat) -> List(Lookup) = match remaining
+    Z() ->
+      []
+    S(rest) ->
+      selector_append(butterfly_selectors(start, 0, width, steps), pass_selectors(width, steps, block_next_start(start, width), rest))
+
+  @reducible
+  fn stage_selectors(level: Level) -> List(Lookup) = pass_selectors(len(level), len_nat(level), 0, blocks_nat(level))
+
+  @reducible
+  fn forward_root_selectors(index: Int, remaining: Nat) -> List(Lookup) = match remaining
+    Z()     -> []
+    S(rest) -> [native_selector(index) | forward_root_selectors(forward_next_k(index), rest)]
+
+  @reducible
+  fn inverse_root_selectors(index: Int, remaining: Nat) -> List(Lookup) = match remaining
+    Z()     -> []
+    S(rest) -> [native_selector(index) | inverse_root_selectors(inverse_next_k(index), rest)]
+
+  @reducible
+  fn reverse_selectors(table: List(Lookup), acc: List(Lookup)) -> List(Lookup) = match table
+    []            -> acc
+    [head | tail] -> reverse_selectors(tail, [head | acc])
+
+  @reducible
+  fn root_offset(level: Level) -> Nat = match level
+    Done    -> Z()
+    L2(_)   -> nat64()
+    L4(_)   -> nat32()
+    L8(_)   -> nat16()
+    L16(_)  -> nat8()
+    L32(_)  -> nat4()
+    L64(_)  -> nat2()
+    L128(_) -> nat1()
+
+  @reducible
+  fn forward_pass_reads(values: List(Int), roots: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      present(at(roots, k)) and (forward_reads_present(values, zeta_at(roots, k), start, 0, width, steps) and forward_pass_reads(ntt_butterflies(values, zeta_at(roots, k), start, 0, width, steps), roots, width, steps, forward_next_k(k), block_next_start(start, width), rest))
+
+  @reducible
+  fn inverse_pass_reads(values: List(Int), roots: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      present(at(roots, k)) and (inverse_reads_present(values, zeta_at(roots, k), start, 0, width, steps) and inverse_pass_reads(inv_ntt_butterflies(values, zeta_at(roots, k), start, 0, width, steps), roots, width, steps, inverse_next_k(k), block_next_start(start, width), rest))
+
+  @reducible
+  fn forward_stage_reads(values: List(Int), roots: List(Int), level: Level) -> Bool = forward_pass_reads(values, roots, len(level), len_nat(level), forward_k(level), 0, blocks_nat(level))
+
+  @reducible
+  fn inverse_stage_reads(values: List(Int), roots: List(Int), level: Level) -> Bool = inverse_pass_reads(values, roots, len(level), len_nat(level), inverse_k(level), 0, blocks_nat(level))
+
+  @reducible
+  fn forward_schedule_reads(values: List(Int), roots: List(Int), level: Level) -> Bool = match level
+    Done() ->
+      True()
+    L2(rest) ->
+      forward_stage_reads(values, roots, L2(rest)) and forward_schedule_reads(ntt_stage(values, roots, L2(rest)), roots, rest)
+    L4(rest) ->
+      forward_stage_reads(values, roots, L4(rest)) and forward_schedule_reads(ntt_stage(values, roots, L4(rest)), roots, rest)
+    L8(rest) ->
+      forward_stage_reads(values, roots, L8(rest)) and forward_schedule_reads(ntt_stage(values, roots, L8(rest)), roots, rest)
+    L16(rest) ->
+      forward_stage_reads(values, roots, L16(rest)) and forward_schedule_reads(ntt_stage(values, roots, L16(rest)), roots, rest)
+    L32(rest) ->
+      forward_stage_reads(values, roots, L32(rest)) and forward_schedule_reads(ntt_stage(values, roots, L32(rest)), roots, rest)
+    L64(rest) ->
+      forward_stage_reads(values, roots, L64(rest)) and forward_schedule_reads(ntt_stage(values, roots, L64(rest)), roots, rest)
+    L128(rest) ->
+      forward_stage_reads(values, roots, L128(rest)) and forward_schedule_reads(ntt_stage(values, roots, L128(rest)), roots, rest)
+
+  @reducible
+  fn inverse_schedule_reads(values: List(Int), roots: List(Int), level: Level) -> Bool = match level
+    Done() ->
+      True()
+    L2(rest) ->
+      inverse_stage_reads(values, roots, L2(rest)) and inverse_schedule_reads(inv_ntt_stage(values, roots, L2(rest)), roots, rest)
+    L4(rest) ->
+      inverse_stage_reads(values, roots, L4(rest)) and inverse_schedule_reads(inv_ntt_stage(values, roots, L4(rest)), roots, rest)
+    L8(rest) ->
+      inverse_stage_reads(values, roots, L8(rest)) and inverse_schedule_reads(inv_ntt_stage(values, roots, L8(rest)), roots, rest)
+    L16(rest) ->
+      inverse_stage_reads(values, roots, L16(rest)) and inverse_schedule_reads(inv_ntt_stage(values, roots, L16(rest)), roots, rest)
+    L32(rest) ->
+      inverse_stage_reads(values, roots, L32(rest)) and inverse_schedule_reads(inv_ntt_stage(values, roots, L32(rest)), roots, rest)
+    L64(rest) ->
+      inverse_stage_reads(values, roots, L64(rest)) and inverse_schedule_reads(inv_ntt_stage(values, roots, L64(rest)), roots, rest)
+    L128(rest) ->
+      inverse_stage_reads(values, roots, L128(rest)) and inverse_schedule_reads(inv_ntt_stage(values, roots, L128(rest)), roots, rest)
+
+  @reducible
+  fn ntt_reads_present(values: List(Int)) -> Bool = forward_schedule_reads(values, zetas(), forward())
+
+  @reducible
+  fn inv_ntt_reads_present(values: List(Int)) -> Bool = inverse_schedule_reads(values, zetas(), backward())
+
+  @reducible
+
+  @total true
+  fn forward_defaults_pass(values: List(Int), roots: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat, dl: Int, dh: Int, dr: Int) -> List(Int) = match remaining
+    Z() ->
+      values
+    S(rest) ->
+      forward_defaults_pass(forward_defaults_worker(values, nth(roots, k, dr), start, 0, width, steps, dl, dh), roots, width, steps, forward_next_k(k), block_next_start(start, width), rest, dl, dh, dr)
+
+  @reducible
+  fn forward_defaults_stage(values: List(Int), roots: List(Int), level: Level, dl: Int, dh: Int, dr: Int) -> List(Int) = forward_defaults_pass(values, roots, len(level), len_nat(level), forward_k(level), 0, blocks_nat(level), dl, dh, dr)
+
+  @reducible
+
+  @total true
+  fn inverse_defaults_pass(values: List(Int), roots: List(Int), width: Int, steps: Nat, k: Int, start: Int, remaining: Nat, dl: Int, dh: Int, dr: Int) -> List(Int) = match remaining
+    Z() ->
+      values
+    S(rest) ->
+      inverse_defaults_pass(inverse_defaults_worker(values, nth(roots, k, dr), start, 0, width, steps, dl, dh), roots, width, steps, inverse_next_k(k), block_next_start(start, width), rest, dl, dh, dr)
+
+  @reducible
+  fn inverse_defaults_stage(values: List(Int), roots: List(Int), level: Level, dl: Int, dh: Int, dr: Int) -> List(Int) = inverse_defaults_pass(values, roots, len(level), len_nat(level), inverse_k(level), 0, blocks_nat(level), dl, dh, dr)

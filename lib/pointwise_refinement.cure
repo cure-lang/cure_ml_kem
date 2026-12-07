@@ -1,0 +1,45 @@
+mod MlKem.PointwiseRefinement
+  ## Proof-side reference preserving the actual pair formula and recurrence.
+  ## Only its four lookup defaults are parameters; runtime NTT code is unchanged.
+
+  use Std.List
+
+  use Std.Nat
+
+  use MlKem.ModQ
+
+  use MlKem.NttStages
+
+  use MlKem.NttIndices
+
+  use MlKem.Ntt
+
+  use MlKem.LookupDomain
+
+  @reducible
+  fn pointwise_selectors(index: Int, remaining: Nat) -> List(Lookup) = match remaining
+    Z() ->
+      []
+    S(rest) ->
+      [native_selector(pointwise_lo(index)) | [native_selector(pointwise_hi(index)) | pointwise_selectors(pointwise_next_i(index), rest)]]
+
+  @reducible
+  fn pair_result(a0: Int, a1: Int, b0: Int, b1: Int, g: Int, tail: List(Int)) -> List(Int) =
+    let c0 = MlKem.ModQ.add(MlKem.ModQ.mul(a0, b0), MlKem.ModQ.mul(MlKem.ModQ.mul(a1, b1), g))
+    let c1 = MlKem.ModQ.add(MlKem.ModQ.mul(a0, b1), MlKem.ModQ.mul(a1, b0))
+    [c0 | [c1 | tail]]
+
+  @reducible
+
+  @total true
+  fn defaults_pairs(a: List(Int), b: List(Int), index: Int, remaining: Nat, da0: Int, da1: Int, db0: Int, db1: Int) -> List(Int) = match remaining
+    Z() ->
+      []
+    S(rest) ->
+      pair_result(nth(a, pointwise_lo(index), da0), nth(a, pointwise_hi(index), da1), nth(b, pointwise_lo(index), db0), nth(b, pointwise_hi(index), db1), gamma(index), defaults_pairs(a, b, pointwise_next_i(index), rest, da0, da1, db0, db1))
+
+  @reducible
+  fn finish_product(product: List(Int)) -> List(Int) = scale(inv_ntt(product), MlKem.ModQ.inv(128))
+
+  @reducible
+  fn defaults_product(a: List(Int), b: List(Int), da0: Int, da1: Int, db0: Int, db1: Int) -> List(Int) = finish_product(defaults_pairs(ntt(a), ntt(b), 0, nat128(), da0, da1, db0, db1))

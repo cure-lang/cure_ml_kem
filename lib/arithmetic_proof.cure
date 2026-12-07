@@ -1,0 +1,61 @@
+proof MlKem.ArithmeticProof
+  ## Structural arithmetic transport and finite primitive/model bridges.
+  ## These do not assert universal laws for open primitive +, *, /, or %.
+  use Std.Nat
+
+  use Std.Int
+
+  use Std.Equivalent
+
+  use Std.Proof.IntOrder
+
+  use MlKem.NttStages
+
+  use MlKem.ButterflyModel
+
+  use MlKem.ArithmeticModel
+
+  use MlKem.ModQ
+
+  fn add_nat_from_nat(n: Nat, m: Nat) -> Equivalent(Int, add_nat_succ(n, FromNat(m)), FromNat(plus(n, m))) = match n
+    Z()  -> reflexive(FromNat(m))
+    S(k) -> cong(succ_int, add_nat_from_nat(k, m))
+
+  fn add_from_nat(n: Nat, m: Nat) -> Equivalent(Int, add_int(FromNat(n), FromNat(m)), FromNat(plus(n, m))) = add_nat_from_nat(n, m)
+
+  fn scale_from_nat(n: Nat, m: Nat) -> Equivalent(Int, scale_nat_int(n, FromNat(m)), FromNat(multiply(n, m))) = match n
+    Z() ->
+      reflexive(0)
+    S(k) ->
+      trans(add_int_cong_right(FromNat(m), scale_nat_int(k, FromNat(m)), FromNat(multiply(k, m)), scale_from_nat(k, m)), add_from_nat(m, multiply(k, m)))
+
+  fn multiply_from_nat(n: Nat, m: Nat) -> Equivalent(Int, multiply_int(FromNat(n), FromNat(m)), FromNat(multiply(n, m))) = scale_from_nat(n, m)
+
+  fn normalizer_value() -> Equivalent(Int, FromNat(normalizer_nat()), 3303) = reflexive(3303)
+
+  fn modulus_value() -> Equivalent(Int, FromNat(modulus_nat()), 3329) = reflexive(3329)
+
+  fn quotient_value() -> Equivalent(Int, FromNat(quotient_nat()), 127) = reflexive(127)
+
+  fn normalization_product() -> Equivalent(Int, multiply_int(3303, 128), 422784) = multiply_from_nat(normalizer_nat(), nat128())
+
+  fn quotient_product() -> Equivalent(Int, multiply_int(3329, 127), 422783) = multiply_from_nat(modulus_nat(), quotient_nat())
+
+  fn subtract_one(value: Int) -> Equivalent(Int, sub_int(value, 1), pred_int(value)) = add_int_commutative(value, -1)
+
+  ## Compose before specializing; direct concrete cong/trans expands products.
+  fn difference_from_products(product: Int, value: Int, quotient_product: Int, difference: Int, product_eq: Equivalent(Int, product, value), quotient_eq: Equivalent(Int, quotient_product, difference), step: Equivalent(Int, sub_int(value, 1), difference)) -> Equivalent(Int, sub_int(product, 1), quotient_product) = trans(cong(fn(p) -> sub_int(p, 1), product_eq), trans(step, sym(quotient_eq)))
+
+  fn normalization_difference() -> Equivalent(Int, sub_int(multiply_int(3303, 128), 1), multiply_int(3329, 127)) = difference_from_products(multiply_int(3303, 128), 422784, multiply_int(3329, 127), 422783, normalization_product(), quotient_product(), subtract_one(422784))
+
+  fn reverse_product_equality(left: Int, right: Int, same: Equivalent(Int, left, right)) -> Equivalent(Int, right, left) = sym(same)
+
+  fn normalization_primitive_product() -> Equivalent(Int, Std.Arithmetic.Int.mul(3303, 128), multiply_int(3303, 128)) = reverse_product_equality(multiply_int(3303, 128), 422784, normalization_product())
+
+  fn normalization_modq_value() -> Equivalent(Int, MlKem.ModQ.mul(3303, 128), 1) = reflexive(1)
+
+  fn modulus_times_one() -> Equivalent(Int, multiply_int(3329, 1), 3329) = multiply_from_nat(modulus_nat(), nat1())
+
+  fn residue_predecessor_difference(value: Int, unit: Equivalent(Int, multiply_int(value, 1), value)) -> Equivalent(Int, sub_int(pred_int(value), -1), multiply_int(value, 1)) = trans(add_int_commutative(pred_int(value), 1), trans(succ_pred_int(value), sym(unit)))
+
+  fn negative_residue_difference() -> Equivalent(Int, sub_int(mod_q(-1), -1), multiply_int(3329, 1)) = residue_predecessor_difference(3329, modulus_times_one())

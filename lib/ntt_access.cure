@@ -8,8 +8,8 @@ mod MlKem.NttAccess
   ##
   ## These checkers do not guard the public API or prove generic nth/default
   ## refinement or an operational access-effect system. Malformed-input behavior
-  ## remains unchanged, and pointwise
-  ## multiplication accesses are not covered here.
+  ## remains unchanged. Pointwise/pipeline predicates require length 256 for
+  ## each input; they do not establish multiplication's functional correctness.
 
   use Std.Bool
 
@@ -118,3 +118,18 @@ mod MlKem.NttAccess
 
   @reducible
   fn inv_ntt_accesses_ok(f: List(Int)) -> Bool = inverse_schedule_accesses_ok(f, zetas(), backward())
+
+  @total true
+  fn pointwise_accesses_ok(a: List(Int), b: List(Int), i: Int, remaining: Nat) -> Bool = match remaining
+    Z() ->
+      True()
+    S(rest) ->
+      list_has_length(a, nat256()) and (list_has_length(b, nat256()) and (pointwise_pair_in_bounds(i) and pointwise_accesses_ok(a, b, pointwise_next_i(i), rest)))
+
+  ## Scaling is structural traversal and introduces no numeric-index access.
+  @reducible
+  fn poly_mul_accesses_ok(a: List(Int), b: List(Int)) -> Bool =
+    let a_hat = ntt(a)
+    let b_hat = ntt(b)
+    let prod = pointwise(a_hat, b_hat)
+    ntt_accesses_ok(a) and (ntt_accesses_ok(b) and (pointwise_accesses_ok(a_hat, b_hat, 0, nat128()) and inv_ntt_accesses_ok(prod)))

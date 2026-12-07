@@ -254,19 +254,20 @@ mod MlKem.Ntt
   fn pointwise(a: List(Int), b: List(Int)) -> List(Int) = pointwise_pairs(a, b, 0, nat128())
 
   ## Structural worker for `pointwise/2`, one pair per step.
+  ## Pair indices/cursor are shared with the checked access predicates.
   @total true
   fn pointwise_pairs(a: List(Int), b: List(Int), i: Int, remaining: Nat) -> List(Int) = match remaining
     Z() ->
       []
     S(rest) ->
-      let a0 = nth(a, 2 * i, 0)
-      let a1 = nth(a, 2 * i + 1, 0)
-      let b0 = nth(b, 2 * i, 0)
-      let b1 = nth(b, 2 * i + 1, 0)
+      let a0 = nth(a, pointwise_lo(i), 0)
+      let a1 = nth(a, pointwise_hi(i), 0)
+      let b0 = nth(b, pointwise_lo(i), 0)
+      let b1 = nth(b, pointwise_hi(i), 0)
       let g = gamma(i)
       let c0 = add(mul(a0, b0), mul(mul(a1, b1), g))
       let c1 = add(mul(a0, b1), mul(a1, b0))
-      [c0 | [c1 | pointwise_pairs(a, b, i + 1, rest)]]
+      [c0 | [c1 | pointwise_pairs(a, b, pointwise_next_i(i), rest)]]
 
   ## Full polynomial multiplication in `R_q`: NTT both operands,
   ## multiply with `MultiplyNTTs`, inverse-transform, then scale by

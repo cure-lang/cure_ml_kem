@@ -1,0 +1,95 @@
+proof MlKem.PointwiseRefinementProof
+  ## Fallback unobservability for the actual pointwise worker and its use in poly_mul.
+  ## Checked successful-read/shape evidence is required; malformed inputs are not guarded.
+  ## This is not field arithmetic correctness or schoolbook multiplication equivalence.
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Option
+
+  use Std.Nat
+
+  use Std.Equivalent
+
+  use MlKem.ModQ
+
+  use MlKem.NttStages
+
+  use MlKem.NttIndices
+
+  use MlKem.Ntt
+
+  use MlKem.LookupModel
+
+  use MlKem.LookupProof
+
+  use MlKem.LookupDomain
+
+  use MlKem.LookupDomainProof
+
+  use MlKem.NttProof
+
+  use MlKem.NttAccessProof
+
+  use MlKem.PointwiseRefinement
+
+  fn pointwise_selector_schedule() -> Equivalent(List(Lookup), pointwise_selectors(0, nat128()), native_selectors(0, nat256())) = reflexive(native_selectors(0, nat256()))
+
+  fn nth_defaults_present(values: List(Int), index: Int, first: Int, second: Int, found: Equivalent(Bool, present(at(values, index)), True())) -> Equivalent(Int, nth(values, index, first), nth(values, index, second)) = trans(nth_is_at_default(values, index, first), trans(present_default_independent(at(values, index), first, second, found), sym(nth_is_at_default(values, index, second))))
+
+  fn pair_result_cong(a0: Int, aa0: Int, a1: Int, aa1: Int, b0: Int, bb0: Int, b1: Int, bb1: Int, g: Int, tail: List(Int), next: List(Int), p0: Equivalent(Int, a0, aa0), p1: Equivalent(Int, a1, aa1), p2: Equivalent(Int, b0, bb0), p3: Equivalent(Int, b1, bb1), pt: Equivalent(List(Int), tail, next)) -> Equivalent(List(Int), pair_result(a0, a1, b0, b1, g, tail), pair_result(aa0, aa1, bb0, bb1, g, next)) = match p0
+    reflexive() ->
+      match p1
+        reflexive() ->
+          match p2
+            reflexive() ->
+              match p3
+                reflexive() ->
+                  match pt
+                    reflexive() -> reflexive(pair_result(a0, a1, b0, b1, g, tail))
+
+  fn worker_defaults_stable(a: List(Int), b: List(Int), index: Int, remaining: Nat, da0: Int, da1: Int, db0: Int, db1: Int, a_safe: Equivalent(Bool, all_present(pointwise_selectors(index, remaining), a), True()), b_safe: Equivalent(Bool, all_present(pointwise_selectors(index, remaining), b), True())) -> Equivalent(List(Int), pointwise_pairs(a, b, index, remaining), defaults_pairs(a, b, index, remaining, da0, da1, db0, db1)) = match remaining
+    Z() ->
+      reflexive(pointwise_pairs(a, b, index, Z()))
+    S(rest) ->
+      let lo = pointwise_lo(index)
+      let hi = pointwise_hi(index)
+      let next_i = pointwise_next_i(index)
+      let a_lo = present(at(a, lo))
+      let a_hi = present(at(a, hi))
+      let b_lo = present(at(b, lo))
+      let b_hi = present(at(b, hi))
+      let a_tail = all_present(pointwise_selectors(next_i, rest), a)
+      let b_tail = all_present(pointwise_selectors(next_i, rest), b)
+      let a_rest = and_right(a_lo, a_hi and a_tail, a_safe)
+      let b_rest = and_right(b_lo, b_hi and b_tail, b_safe)
+      let p0 = nth_defaults_present(a, lo, 0, da0, and_left(a_lo, a_hi and a_tail, a_safe))
+      let p1 = nth_defaults_present(a, hi, 0, da1, and_left(a_hi, a_tail, a_rest))
+      let p2 = nth_defaults_present(b, lo, 0, db0, and_left(b_lo, b_hi and b_tail, b_safe))
+      let p3 = nth_defaults_present(b, hi, 0, db1, and_left(b_hi, b_tail, b_rest))
+      let next = worker_defaults_stable(a, b, next_i, rest, da0, da1, db0, db1, and_right(a_hi, a_tail, a_rest), and_right(b_hi, b_tail, b_rest))
+      let pair_eq = pair_result_cong(nth(a, lo, 0), nth(a, lo, da0), nth(a, hi, 0), nth(a, hi, da1), nth(b, lo, 0), nth(b, lo, db0), nth(b, hi, 0), nth(b, hi, db1), gamma(index), pointwise_pairs(a, b, next_i, rest), defaults_pairs(a, b, next_i, rest, da0, da1, db0, db1), p0, p1, p2, p3, next)
+      trans(pointwise_pairs.S(rest, a, b, index), pair_eq)
+
+  fn entry_reads_present(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, all_present(pointwise_selectors(0, nat128()), values), True()) = trans(cong(fn(table) -> all_present(table, values), pointwise_selector_schedule()), native_coefficient_table_present(values, shape))
+
+  fn pointwise_defaults_unobservable(a: List(Int), b: List(Int), da0: Int, da1: Int, db0: Int, db1: Int, a_shape: Equivalent(Nat, list_nat_len(a), nat256()), b_shape: Equivalent(Nat, list_nat_len(b), nat256())) -> Equivalent(List(Int), pointwise(a, b), defaults_pairs(a, b, 0, nat128(), da0, da1, db0, db1)) = worker_defaults_stable(a, b, 0, nat128(), da0, da1, db0, db1, entry_reads_present(a, a_shape), entry_reads_present(b, b_shape))
+
+  fn zero_defaults_match(a: List(Int), b: List(Int), index: Int, remaining: Nat) -> Equivalent(List(Int), pointwise_pairs(a, b, index, remaining), defaults_pairs(a, b, index, remaining, 0, 0, 0, 0)) = match remaining
+    Z() ->
+      reflexive(pointwise_pairs(a, b, index, Z()))
+    S(rest) ->
+      let lo = pointwise_lo(index)
+      let hi = pointwise_hi(index)
+      let next_i = pointwise_next_i(index)
+      let same = pair_result_cong(nth(a, lo, 0), nth(a, lo, 0), nth(a, hi, 0), nth(a, hi, 0), nth(b, lo, 0), nth(b, lo, 0), nth(b, hi, 0), nth(b, hi, 0), gamma(index), pointwise_pairs(a, b, next_i, rest), defaults_pairs(a, b, next_i, rest, 0, 0, 0, 0), reflexive(nth(a, lo, 0)), reflexive(nth(a, hi, 0)), reflexive(nth(b, lo, 0)), reflexive(nth(b, hi, 0)), zero_defaults_match(a, b, next_i, rest))
+      trans(pointwise_pairs.S(rest, a, b, index), same)
+
+  fn finish_product_cong(left: List(Int), right: List(Int), same: Equivalent(List(Int), left, right)) -> Equivalent(List(Int), finish_product(left), finish_product(right)) = cong(finish_product, same)
+
+  fn poly_mul_pointwise_defaults_unobservable(a: List(Int), b: List(Int), da0: Int, da1: Int, db0: Int, db1: Int, a_shape: Equivalent(Nat, list_nat_len(a), nat256()), b_shape: Equivalent(Nat, list_nat_len(b), nat256())) -> Equivalent(List(Int), poly_mul(a, b), defaults_product(a, b, da0, da1, db0, db1)) =
+    let a_hat = ntt(a)
+    let b_hat = ntt(b)
+    let same = pointwise_defaults_unobservable(a_hat, b_hat, da0, da1, db0, db1, trans(ntt_length(a), a_shape), trans(ntt_length(b), b_shape))
+    trans(poly_mul_pipeline_definition(a, b), finish_product_cong(pointwise(a_hat, b_hat), defaults_pairs(a_hat, b_hat, 0, nat128(), da0, da1, db0, db1), same))

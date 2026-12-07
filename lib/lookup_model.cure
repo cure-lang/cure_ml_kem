@@ -1,0 +1,21 @@
+mod MlKem.LookupModel
+  ## Branch combinators matching Std.List.nth/at's pickup representation.
+  ## No replacement lookup algorithm or arithmetic assumptions are introduced.
+
+  use Std.Bool
+
+  use Std.Option
+
+  ## Keep the generic binder explicit in the published function interface.
+  @reducible
+  fn lookup_default({t: Type}, value: Option(t), default: t) -> t = unwrap(value, default)
+
+  @reducible
+  fn lookup_choose({t: Type}, flag: Bool, found: t, missing: t) -> t = pickup
+    flag -> found
+    else -> missing
+
+  @reducible
+  fn lookup_choose_option({t: Type}, flag: Bool, found: t, missing: Option(t)) -> Option(t) = pickup
+    flag -> Some(found)
+    else -> missing

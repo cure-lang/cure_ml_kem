@@ -1,0 +1,89 @@
+mod MlKem.PointwiseAccessTest
+  ## The reference keeps the original inline pair arithmetic and read order.
+  ## It does not call the new pointwise index/cursor helpers.
+
+  use Std.Test
+
+  use Std.List
+
+  use Std.Nat
+
+  use MlKem.ModQ
+
+  use MlKem.Ntt
+
+  use MlKem.NttStages
+
+  use MlKem.NttIndices
+
+  use MlKem.NttAccess
+
+  fn test_pointwise_original_formula_all_input_shapes() -> Unit = Std.Test.assert(all_reference_cases(inputs(), inputs()))
+
+  fn test_pointwise_first_pair_output_order() -> Unit = Std.Test.assert_eq(take(pointwise([1, 2], [3, 4]), 2), [139, 10])
+
+  fn test_all_pointwise_pair_counters() -> Unit = Std.Test.assert(pointwise_entry_counter_bounds())
+
+  fn test_pointwise_counter_rejects_negative_pair() -> Unit = Std.Test.assert_eq(pointwise_counter_bounds(-1, S(Z())), false)
+
+  fn test_pointwise_counter_rejects_pair_128() -> Unit = Std.Test.assert_eq(pointwise_counter_bounds(128, S(Z())), false)
+
+  fn test_pointwise_counter_rejects_second_out_of_range_pair() -> Unit = Std.Test.assert_eq(pointwise_counter_bounds(127, nat2()), false)
+
+  fn test_zero_pairs_ignore_unused_shapes_and_indices() -> Unit = Std.Test.assert(pointwise_counter_bounds(999, Z()) and pointwise_accesses_ok([], [], 999, Z()))
+
+  fn test_pointwise_trace_valid_inputs() -> Unit = Std.Test.assert(pointwise_accesses_ok(coefficients(0, nat256()), coefficients(7, nat256()), 0, nat128()))
+
+  fn test_pointwise_trace_rejects_short_left() -> Unit = Std.Test.assert_eq(pointwise_accesses_ok([], coefficients(0, nat256()), 0, nat128()), false)
+
+  fn test_pointwise_trace_rejects_short_right() -> Unit = Std.Test.assert_eq(pointwise_accesses_ok(coefficients(0, nat256()), [17], 0, nat128()), false)
+
+  fn test_pointwise_trace_rejects_oversized_left() -> Unit = Std.Test.assert_eq(pointwise_accesses_ok(coefficients(0, S(nat256())), coefficients(0, nat256()), 0, nat128()), false)
+
+  fn test_pointwise_trace_rejects_oversized_right() -> Unit = Std.Test.assert_eq(pointwise_accesses_ok(coefficients(0, nat256()), coefficients(0, S(nat256())), 0, nat128()), false)
+
+  fn test_full_multiplication_access_trace() -> Unit = Std.Test.assert(poly_mul_accesses_ok(coefficients(0, nat256()), coefficients(7, nat256())))
+
+  fn test_full_multiplication_access_trace_noncanonical_coefficients() -> Unit = Std.Test.assert(poly_mul_accesses_ok(raw_coefficients(-3, nat256()), raw_coefficients(5, nat256())))
+
+  fn test_full_multiplication_access_trace_zero_operand() -> Unit = Std.Test.assert(poly_mul_accesses_ok(zeros_nat(nat256()), coefficients(3, nat256())))
+
+  fn test_full_multiplication_trace_rejects_short_left() -> Unit = Std.Test.assert_eq(poly_mul_accesses_ok([], coefficients(0, nat256())), false)
+
+  fn test_full_multiplication_trace_rejects_short_right() -> Unit = Std.Test.assert_eq(poly_mul_accesses_ok(coefficients(0, nat256()), [17]), false)
+
+  fn test_full_multiplication_trace_rejects_oversized_operand() -> Unit = Std.Test.assert_eq(poly_mul_accesses_ok(coefficients(0, nat256()), coefficients(0, S(nat256()))), false)
+
+  local fn inputs() -> List(List(Int)) = [[], [3328], [1, 2], coefficients(0, of_int(255)), coefficients(0, nat256()), coefficients(0, S(nat256()))]
+
+  @total true
+  local fn coefficients(index: Int, remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [mod_q(index * index + 17 * index + 31) | coefficients(index + 1, rest)]
+
+  @total true
+  local fn raw_coefficients(index: Int, remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [index * 3329 - 10000 | raw_coefficients(index + 1, rest)]
+
+  local fn all_reference_cases(left: List(List(Int)), right: List(List(Int))) -> Bool = match left
+    []         -> true
+    [a | rest] -> reference_row(a, right) and all_reference_cases(rest, right)
+
+  local fn reference_row(a: List(Int), right: List(List(Int))) -> Bool = match right
+    []         -> true
+    [b | rest] -> pointwise(a, b) == legacy_pairs(a, b, 0, nat128()) and reference_row(a, rest)
+
+  @total true
+  local fn legacy_pairs(a: List(Int), b: List(Int), i: Int, remaining: Nat) -> List(Int) = match remaining
+    Z() ->
+      []
+    S(rest) ->
+      let a0 = nth(a, 2 * i, 0)
+      let a1 = nth(a, 2 * i + 1, 0)
+      let b0 = nth(b, 2 * i, 0)
+      let b1 = nth(b, 2 * i + 1, 0)
+      let g = gamma(i)
+      let c0 = add(mul(a0, b0), mul(mul(a1, b1), g))
+      let c1 = add(mul(a0, b1), mul(a1, b0))
+      [c0 | [c1 | legacy_pairs(a, b, i + 1, rest)]]

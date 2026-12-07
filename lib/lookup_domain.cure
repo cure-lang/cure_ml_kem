@@ -1,0 +1,75 @@
+mod MlKem.LookupDomain
+  ## Proof-side native/structural lookup tables; runtime workers are unchanged.
+  ## The native table stores the actual Std.List.at functions at each index.
+
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Option
+
+  use Std.Nat
+
+  use MlKem.LookupModel
+
+  type Lookup = MkLookup((List(Int)) -> Option(Int))
+
+  @reducible
+  fn at_nat(values: List(Int), index: Nat) -> Option(Int) = match values
+    [] ->
+      None()
+    [head | tail] ->
+      match index
+        Z()     -> Some(head)
+        S(rest) -> at_nat(tail, rest)
+
+  @reducible
+  fn native_selector(index: Int) -> Lookup = MkLookup(fn(values) -> at(values, index))
+
+  @reducible
+  fn structural_selector(index: Nat) -> Lookup = MkLookup(fn(values) -> at_nat(values, index))
+
+  @reducible
+  fn native_selectors(index: Int, remaining: Nat) -> List(Lookup) = match remaining
+    Z()     -> []
+    S(rest) -> [native_selector(index) | native_selectors(index + 1, rest)]
+
+  @reducible
+  fn structural_selectors(index: Nat, remaining: Nat) -> List(Lookup) = match remaining
+    Z()     -> []
+    S(rest) -> [structural_selector(index) | structural_selectors(S(index), rest)]
+
+  @reducible
+  fn present(value: Option(Int)) -> Bool = match value
+    None()  -> False()
+    Some(_) -> True()
+
+  @reducible
+  fn apply_lookup(lookup: Lookup, values: List(Int)) -> Option(Int) = match lookup
+    MkLookup(operation) -> operation(values)
+
+  @reducible
+  fn all_present(lookups: List(Lookup), values: List(Int)) -> Bool = match lookups
+    []              -> True()
+    [lookup | rest] -> present(apply_lookup(lookup, values)) and all_present(rest, values)
+
+  @reducible
+  fn take_selectors(count: Nat, table: List(Lookup)) -> List(Lookup) = match count
+    Z() ->
+      []
+    S(rest) ->
+      match table
+        []              -> []
+        [lookup | tail] -> [lookup | take_selectors(rest, tail)]
+
+  @reducible
+  fn selected_values(table: List(Lookup), values: List(Int), default: Int) -> List(Int) = match table
+    [] ->
+      []
+    [lookup | rest] ->
+      [lookup_default(apply_lookup(lookup, values), default) | selected_values(rest, values, default)]
+
+  @reducible
+  fn native_nth_values(values: List(Int), index: Int, remaining: Nat, default: Int) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [nth(values, index, default) | native_nth_values(values, index + 1, rest, default)]

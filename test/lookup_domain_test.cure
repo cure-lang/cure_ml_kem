@@ -1,0 +1,54 @@
+mod MlKem.LookupDomainTest
+  ## These exercise the actual standard-library lookups, not proof tokens.
+
+  use Std.Test
+
+  use Std.List
+
+  use Std.Nat
+
+  use Std.Int
+
+  use MlKem.NttStages
+
+  use MlKem.Ntt
+
+  use MlKem.LookupDomain
+
+  fn test_coefficient_native_lookups_present() -> Unit = Std.Test.assert(all_present(native_selectors(0, nat256()), coefficients(nat256())))
+
+  fn test_generated_root_native_lookups_present() -> Unit = Std.Test.assert(all_present(native_selectors(0, nat128()), zetas()))
+
+  fn test_short_coefficient_domain_rejects_missing_last() -> Unit = Std.Test.assert_eq(all_present(native_selectors(0, S(nat256())), coefficients(nat256())), false)
+
+  fn test_short_root_domain_rejects_missing_last() -> Unit = Std.Test.assert_eq(all_present(native_selectors(0, S(nat128())), zetas()), false)
+
+  fn test_oversized_list_still_contains_coefficient_domain() -> Unit = Std.Test.assert(all_present(native_selectors(0, nat256()), coefficients(S(nat256()))))
+
+  fn test_negative_native_index_is_missing() -> Unit = Std.Test.assert_eq(all_present(native_selectors(-1, nat1()), [7]), false)
+
+  fn test_empty_domain_ignores_unused_index() -> Unit = Std.Test.assert(all_present(native_selectors(-99, Z()), []))
+
+  fn test_coefficient_reads_independent_of_defaults() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(native_nth_values(values, 0, nat256(), -9999), native_nth_values(values, 0, nat256(), 9999))
+
+  fn test_root_reads_independent_of_defaults() -> Unit = Std.Test.assert_eq(native_nth_values(zetas(), 0, nat128(), -9999), native_nth_values(zetas(), 0, nat128(), 9999))
+
+  fn test_coefficient_reads_reconstruct_input() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(native_nth_values(values, 0, nat256(), -9999), values)
+
+  fn test_root_reads_reconstruct_generated_table() -> Unit = Std.Test.assert_eq(native_nth_values(zetas(), 0, nat128(), -9999), zetas())
+
+  fn test_native_structural_selection_agrees() -> Unit =
+    let values = coefficients(nat256())
+    Std.Test.assert_eq(selected_values(native_selectors(0, nat256()), values, -9999), selected_values(structural_selectors(Z(), nat256()), values, -9999))
+
+  fn test_transformed_coefficients_have_successful_native_lookups() -> Unit = Std.Test.assert(all_present(native_selectors(0, nat256()), ntt(coefficients(nat256()))))
+
+  fn test_pointwise_output_has_successful_native_lookups() -> Unit = Std.Test.assert(all_present(native_selectors(0, nat256()), pointwise(coefficients(nat256()), coefficients(nat256()))))
+
+  local fn coefficients(remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [FromNat(rest) * 3329 - 10000 | coefficients(rest)]

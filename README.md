@@ -70,29 +70,52 @@ from exhausting host RAM or leaving the observed stuck checker running.
 Use the guarded commands below while extending these proofs.
 
 ```bash
-# Compile all library modules, including models and proof containers, to BEAM.
-python3 scripts/cure_bounded.py compile lib/
+# Canonically compile every library source in resource-bounded partitions.
+python3 scripts/cure_bounded.py --compile-part core
+python3 scripts/cure_bounded.py --compile-part domain
+python3 scripts/cure_bounded.py --compile-part refinement
+python3 scripts/cure_bounded.py --compile-part schedule
 
 # Check the proof statements and their implementations without emitting BEAM.
 python3 scripts/cure_bounded.py check lib/ntt_proof.cure
 python3 scripts/cure_bounded.py check lib/butterfly_proof.cure
 python3 scripts/cure_bounded.py check lib/ntt_root_proof.cure
 python3 scripts/cure_bounded.py check lib/ntt_access_proof.cure
+python3 scripts/cure_bounded.py check lib/lookup_proof.cure
+python3 scripts/cure_bounded.py check lib/arithmetic_proof.cure
+python3 scripts/cure_bounded.py check lib/modq_bridge.cure
+python3 scripts/cure_bounded.py check lib/lookup_domain_proof.cure
+python3 scripts/cure_bounded.py check lib/pointwise_refinement_proof.cure
+python3 scripts/cure_bounded.py check lib/ntt_refinement_proof.cure
+python3 scripts/cure_bounded.py check lib/schedule_read_proof.cure
 
-# Execute all test_* functions and available doctests.
-python3 scripts/cure_bounded.py test --doctests
+# Execute every runtime test and available doctest on a matching source snapshot.
+python3 scripts/cure_bounded.py --test-core
 
-# Collect and replay the current project's proof-container certificates.
-python3 scripts/cure_bounded.py verify --strict
+# Collect every part, then strictly replay all ten certificates.
+# Replace SNAPSHOT with the shared directory printed by the exporters.
+python3 scripts/cure_bounded.py --export-proofs core
+python3 scripts/cure_bounded.py --export-proofs domain
+python3 scripts/cure_bounded.py --export-proofs refinement
+python3 scripts/cure_bounded.py --export-proofs schedule
+python3 scripts/cure_bounded.py verify _build/proofs/SNAPSHOT/ --strict
 
 # Check Cure source formatting without changing it.
 python3 scripts/cure_bounded.py fmt --check
 
-# Run the end-to-end demo.
-python3 scripts/cure_bounded.py run lib/demo.cure
+# File-only regression tests for validation partition/snapshot integrity.
+python3 -B scripts/test_cure_bounded.py
 ```
 
-The normal project BEAM output is under `_build/cure/project/ebin/`.
+The normal project BEAM output is under `_build/cure/project/ebin/`; the
+partitioned builds above use `_build/validation/core/ebin/`,
+`_build/validation/domain/ebin/`, `_build/validation/refinement/ebin/`, and
+`_build/validation/schedule/ebin/`.
+A monolithic library build exceeded the
+120-second guard and is not reported as passing.
+The first cold runtime-suite attempt also reached the deadline after publishing
+its canonical library generation. The complete suite passed on retry using
+that verified, unchanged generation; the cold attempt is not a passing result.
 Compilation follows Cure's checked pipeline: source parsing, dependent
 elaboration, kernel validation, proof/erased-argument erasure, and BEAM
 emission. `[compiler] type_check = true` makes the project intent explicit;
@@ -156,9 +179,16 @@ and random bytes are delegated to OTP `:crypto`.
 | `lib/ntt_root_proof.cure` | `MlKem.NttRootProof` | Generated-table equality and all 127 stage root-pair products |
 | `lib/ntt_indices.cure` | `MlKem.NttIndices` | Shared executable index/cursor arithmetic and structural counter checks |
 | `lib/ntt_access.cure` | `MlKem.NttAccess` | Value-aware conditional index-range/list-shape traces |
-| `lib/ntt_access_proof.cure` | `MlKem.NttAccessProof` | Conditional butterfly, block, stage, and NTT-schedule invariants |
+| `lib/ntt_access_proof.cure` | `MlKem.NttAccessProof` | Conditional NTT, pointwise, and multiplication-pipeline trace invariants |
 | `lib/butterfly_model.cure` | `MlKem.ButterflyModel` | Inductive integer algebra and modular congruence proofs |
 | `lib/butterfly_proof.cure` | `MlKem.ButterflyProof` | Exported butterfly and concrete arithmetic equalities |
+| `lib/lookup_model.cure`, `lib/lookup_proof.cure` | `MlKem.LookupModel`, `MlKem.LookupProof` | Polymorphic native-index lookup/default refinement |
+| `lib/lookup_domain.cure`, `lib/lookup_domain_proof.cure` | `MlKem.LookupDomain`, `MlKem.LookupDomainProof` | Native lookup success, default independence, and reconstruction for fixed ML-KEM domains |
+| `lib/pointwise_refinement.cure`, `lib/pointwise_refinement_proof.cure` | `MlKem.PointwiseRefinement`, `MlKem.PointwiseRefinementProof` | Actual pair-worker fallback independence and transport through polynomial multiplication |
+| `lib/ntt_refinement.cure`, `lib/ntt_refinement_proof.cure` | `MlKem.NttRefinement`, `MlKem.NttRefinementProof` | Checked lookup membership and conditional actual forward/inverse butterfly-worker fallback refinement |
+| `lib/schedule_read.cure`, `lib/schedule_read_proof.cure` | `MlKem.ScheduleRead`, `MlKem.ScheduleReadProof` | Complete public-schedule read success from entry shape, plus checked pass/stage fallback equality |
+| `lib/arithmetic_model.cure`, `lib/arithmetic_proof.cure` | `MlKem.ArithmeticModel`, `MlKem.ArithmeticProof` | Structural arithmetic transport and concrete quotient certificates |
+| `lib/modq_bridge.cure` | `MlKem.ModQBridge` | Concrete primitive/ModQ congruence bridges and model normalization |
 | `lib/poly.cure` | `MlKem.Poly` | Polynomial/vector operations and byte encoding |
 | `lib/sample.cure` | `MlKem.Sample` | Hash/XOF wrappers, rejection sampling, CBD sampling |
 | `lib/kpke.cure` | `MlKem.Kpke` | K-PKE key generation, encryption, and decryption |
@@ -191,11 +221,15 @@ Important implementation choices:
 
 ## What is proved
 
-There are **82 authored equality theorems in four `proof` containers**:
+There are **206 authored equality theorems in ten `proof` containers**:
 41 in `MlKem.NttProof`, 11 in `MlKem.ButterflyProof`, 3 in
-`MlKem.NttRootProof`, and 27 in `MlKem.NttAccessProof`.
+`MlKem.NttRootProof`, 36 in `MlKem.NttAccessProof`, 5 in
+`MlKem.LookupProof`, 18 in `MlKem.ArithmeticProof`, 23 in
+`MlKem.LookupDomainProof`, 9 in `MlKem.PointwiseRefinementProof`, and 28 in
+`MlKem.NttRefinementProof`, plus 32 in `MlKem.ScheduleReadProof`.
 Additional checked ring and `CongMod` lemmas live in the ordinary
-`MlKem.ButterflyModel` module; they are not included in that count.
+`MlKem.ButterflyModel`, `MlKem.ArithmeticModel`, and `MlKem.ModQBridge`
+modules; they are not included in that count.
 
 ### Schedules, bounds, and coefficient-list lengths
 
@@ -234,7 +268,7 @@ Additional checked ring and `CongMod` lemmas live in the ordinary
 Those original bounds theorems concern the stage tables and their predicates.
 Separate conditional worker/schedule trace results are described below.
 
-### Conditional NTT access invariants
+### Conditional NTT and multiplication access invariants
 
 `MlKem.NttAccessProof` checks the full forward/inverse counter recurrences,
 shared with the runtime through explicit index/cursor helpers. Functional
@@ -247,11 +281,160 @@ length **128**. `ntt_accesses_bounded` and `inv_ntt_accesses_bounded` use the
 actual schedules and generated root table, leaving only the coefficient-length
 proof as an explicit premise.
 
+The pointwise extension checks all 128 pairs using shared `2*i`, `2*i+1`, and
+successor helpers, with a checked actual-worker formula and output order.
+`pointwise_entry_accesses_bounded` requires both input lengths to be 256.
+`poly_mul_accesses_bounded` carries the same two premises across both actual
+forward-transform outputs, pointwise multiplication, and inverse-transform
+input. Scaling is structural traversal and introduces no numeric-index access.
+
 These are conditional **index-range/list-shape trace invariants**. They do not
-add dependent guards to public APIs, establish a compiler access-effect system,
-or prove generic `Std.List.nth`/default refinement. Pointwise/full multiplication
-access composition, malformed-input guarantees, and functional NTT correctness
-remain separate obligations.
+add dependent guards to public APIs or establish a compiler access-effect system.
+The separate generic lookup refinement below does not yet connect these numeric
+bounds to successful lookup evidence. Malformed-input guarantees,
+universal arithmetic refinement, and functional NTT/product correctness remain
+separate obligations.
+
+### Generic lookup/default refinement
+
+`MlKem.LookupProof.nth_is_at_default` proves, for every `t: Type`, list,
+native integer index, and default, that `Std.List.nth` equals extracting
+`Std.List.at` with that default. `lookup_default` is a named wrapper of
+`Std.Option.unwrap`, not a replacement lookup implementation. Structural list
+induction follows the same index-zero test and decrement in both actual functions.
+
+`nth_of_some` returns the selected value from a checked `at = Some(value)`
+premise; `nth_of_none` returns the default from a checked `at = None()` premise.
+`nth_default_independent` proves that successful lookup does not depend on the
+default. One Boolean branch lemma supports the induction.
+
+This proves the generic lookup/default relationship, including negative and
+past-end indices, but does not itself prove that a native numeric range
+predicate implies `Some`. No runtime Boolean token supplies the premises.
+
+### Successful native lookups over fixed ML-KEM domains
+
+`MlKem.LookupDomainProof` checks function tables containing the actual
+`Std.List.at` operations at native indices 0–255 and 0–127. Definitional
+function-table equality connects them to structural natural-index selectors;
+no function-extensionality axiom is used. The tables are proof-side helpers,
+not replacements for the running NTT's lookups.
+
+For any coefficient list with a checked length-256 premise, every operation in
+the coefficient table returns `Some`. The analogous theorem holds for any
+length-128 root list, including the unused root-zero slot. Natural-bound
+induction supplies the successful-lookup evidence, not a runtime test.
+
+The same container proves that reading all those positions with the actual
+`Std.List.nth`, in order, reconstructs the entire original list for **any**
+default. Two corollaries make default independence explicit.
+
+This closes successful lookup and reconstruction for these enumerated domains.
+It does not yet eliminate an arbitrary native Boolean range premise into
+index equality/membership evidence, attach dependent guards to public APIs,
+or certify the whole NTT's operational access effects.
+
+### Actual pointwise-worker fallback independence
+
+`MlKem.PointwiseRefinementProof` connects successful native reads to the actual
+`pointwise_pairs` worker, using its checked constructor equation. For two inputs
+with checked length-256 premises, its result equals a proof-side reference worker
+with **four independently chosen lookup defaults**. The coefficient formula,
+output order, `gamma` calls, cursor helpers, and fuel are preserved; runtime
+implementation code is unchanged.
+
+The selector schedule is checked equal to the actual 0–255 native lookup table.
+Successful-read evidence feeds a structural worker induction, not a runtime
+Boolean token. `zero_defaults_match` additionally proves reference faithfulness
+with the original zero defaults for arbitrary inputs, indices and fuel,
+including malformed lists.
+
+`poly_mul_pointwise_defaults_unobservable` transports the pointwise-stage result
+through the actual forward transforms, inverse transform and final scaling.
+It changes **only pointwise-stage defaults**; forward/inverse-worker defaults
+remain untouched. Existing transform-length theorems supply the intermediate
+shape evidence.
+
+These are output equalities, not timing/allocation or access-effect guarantees.
+Malformed-input counterexamples show that arbitrary defaults can change results
+when the premises are discarded. No general primitive arithmetic refinement,
+schoolbook multiplication equivalence, or end-to-end KEM theorem follows.
+
+### Conditional forward/inverse worker refinement
+
+`MlKem.NttRefinementProof` adds checked selector-membership elimination:
+a natural table-position bound and equality to the selected native lookup
+function imply actual lookup success. Coefficient/root versions use the
+existing length-256/128 domain results. This does not infer membership from an
+arbitrary primitive integer-range Boolean.
+
+Both actual butterfly steps are proved equal to references with independently
+chosen low/high defaults when their reads succeed. Structural worker proofs
+then follow the **actual updated coefficient lists** at every recursive step.
+Combined block theorems also vary the root-read default, using checked root
+membership. Zero-default reference matching holds without shape/read premises,
+even for malformed inputs.
+
+Shape-backed instances cover the first/last L128 butterflies and root entries
+1/127. These generic recursive-worker lemmas retain explicit read premises.
+The separate complete-schedule result below discharges the actual public
+forward/inverse read-success predicates from entry shape alone.
+
+The references preserve the actual formulas and update order. These are output
+equalities, not public input guards, operational effect or side-channel proofs.
+Universal primitive arithmetic/remainder refinement and full NTT/KEM
+correctness remain open.
+
+### Complete public-schedule read success
+
+`MlKem.ScheduleReadProof.ntt_reads_success` and `inv_ntt_reads_success` require
+only a checked equality that the input coefficient list has length 256. They
+prove that every coefficient/root lookup in the actual forward/inverse
+schedules returns `Some`. The actual generated `zetas()` table is used, with
+its existing checked length theorem.
+
+The proof checks each concrete stage's coefficient selector order against a
+safe chunk/interleave selection of the native 0–255 table. Forward root
+selectors match checked slices of the native 0–127 table; inverse selectors
+match their reversals. Generic selection lemmas preserve successful lookup.
+Safety is quantified over **every** well-shaped coefficient list, so the proof
+can reapply it after each actual length-preserving butterfly/block/stage
+update instead of assuming one list's evidence survives mutation.
+
+The same container proves pass/stage output equality with arbitrary low/high
+coefficient and root defaults; stage instances need only coefficient/root
+shapes. Whole-transform fallback-output equality was explored but exceeded
+the normal timeout/memory budget and was **not** admitted. Read-success is
+complete; that additional output theorem remains a separate normalization task.
+
+These results are not a general native Boolean-range reflection theorem,
+compiler access-effect system, arithmetic refinement, normalized NTT inverse,
+schoolbook product equivalence, or KEM correctness proof. A table with incorrect
+root values can still have successful reads; regression tests distinguish
+those claims explicitly.
+
+### Concrete primitive arithmetic/congruence bridges
+
+`MlKem.ArithmeticProof` proves structural nonnegative arithmetic transport
+between `Nat` and the inductive `Int` operations. It then checks
+`multiply_int(3303, 128) = 422784` and
+`multiply_int(3329, 127) = 422783`, yielding the explicit quotient-127 witness.
+The concrete primitive multiplication is checked equal to the inductive
+product, and the actual ModQ normalization product is checked to be one.
+
+`MlKem.ModQBridge` uses these equalities to establish:
+
+- `3303 * 128` is congruent to one in the inductive model and for that concrete
+  primitive multiplication;
+- actual `ModQ.mul(3303, 128)` is congruent to the inductive unreduced product;
+- actual `mod_q(-1)` is congruent to `-1`, with quotient witness one;
+- for arbitrary model integer `x`, multiplying `128*x` by `3303` recovers `x`
+  modulo 3329, with no remaining inverse-factor premise.
+
+The `CongMod` results are ordinary checked module functions, not extra
+`Equivalent` entries in the inventory. These finite bridges do **not** establish
+universal refinement of open primitive `+`, `*`, division, or signed remainder,
+nor the normalized executable NTT round-trip.
 
 ### Butterfly algebra and modular congruence
 
@@ -363,11 +546,29 @@ equalities.
 ### Certificate collection and replay
 
 With the companion compiler, `cure verify --strict` without a path checks
-the library sources, collects four `:kernel_proof` certificates, and replays
-their listed theorem definitions through the kernel. The current export
-includes all 82 authored theorems and generated defining-equation lemmas.
-Each certificate contains theorem statements and
-an embedded Core environment. Replay checks theorem ownership, statement
+the library sources, collects ten `:kernel_proof` certificates, and replays
+their listed theorem definitions through the kernel. That combined invocation
+currently exceeds the 120-second guard; it is not reported as passing.
+Use the `core`, `domain`, `refinement`, and `schedule` export phases, then verify
+their shared printed directory with `--strict`, as shown above. Each phase
+retains the original limits. Export calls existing compiler checking/serialization APIs,
+requires the sibling compiler's `mix compile` development BEAMs, and writes a
+content-addressed directory under `_build/proofs/`. It does not skip source
+checks or kernel replay. The four source partitions together cover every
+library source. The domain dependency closure also checks core proof owners,
+but exports only `LookupDomainProof` and `PointwiseRefinementProof` to avoid
+duplicating the core certificates. The refinement partition exports
+`NttRefinementProof` and still checks all of its dependencies.
+The schedule phase checks its intended proof root with the same public
+`Cure.Compiler.check_source/2` API used by normal collection, including import
+validation, then serializes the standard kernel-proof record. It checks proof
+container kind, rejects missing/extern/hole bodies, and requires every authored
+root theorem to be listed. This avoids repeatedly collecting dependency owners;
+canonical validation, other source phases, and strict replay are not skipped.
+
+The current export includes all 206 authored theorems and generated
+defining-equation lemmas. Each certificate contains theorem statements and an
+embedded Core environment. Replay checks theorem ownership, statement
 agreement, completed proof bodies, totality, and kernel typing.
 
 Ordinary `cure compile` does not leave a standalone `.cureproof` file in
@@ -384,9 +585,36 @@ python3 scripts/cure_bounded.py verify path/to/extracted-package/ --strict
 Certificate replay rechecks the included theorems. It does not establish
 the missing implementation-refinement theorems or certify the whole KEM.
 
+`--test-core` uses the normal `cure test --doctests` runner on a
+content-addressed snapshot containing **all runtime sources and all tests**.
+Only the four separately compiled/collected/replayed proof containers are
+excluded from that runtime build. The snapshot helper refuses any exclusion
+if the file is not the expected proof container or contains doctests, and
+rejects modified or injected snapshot sources. No test-name filter is applied.
+Nine Python regressions cover this validation boundary, including a check that
+cold benchmark snapshots contain every proof/test source and no project cache.
+
+### Cold-test measurement
+
+For the separately authorized 16 GiB/five-minute measurement, run
+`python3 scripts/cure_bounded.py --cold-test-benchmark`. It creates a unique
+empty-build project containing every library/proof/test source and runs the
+normal full `test --doctests` command. It does not exclude proof containers.
+Compiler/standard-library artifacts and OS file caches remain warm: “cold”
+here means a cold project build, not a rebuilt compiler or flushed OS cache.
+
+The measured pre-continuation suite passed **259/259 tests in 168.18 seconds**
+at **1,551,192 KiB peak scope memory (about 1.48 GiB)**, with zero swap and one
+scheduler, status zero. The exact cap was 16 GiB and the independent deadline
+300 seconds. All 27 then-current library sources had canonical interfaces
+published, with no compiler error diagnostics. The larger allowance is
+benchmark-only; ordinary proof/test commands retain 4 GiB/120 seconds.
+The log, input hashes and JSON result remain under
+`_build/benchmarks/cold-45d7215f222448d3a2f388eeaa388931/`.
+
 ## Runtime tests and remaining proof gaps
 
-The suite currently contains **197 runtime tests**:
+The suite currently contains **303 runtime tests**:
 
 - arithmetic, compression, and byte/polynomial encoding;
 - published hash vectors, sampling, and deterministic behaviour;
@@ -407,7 +635,24 @@ The suite currently contains **197 runtime tests**:
   and terminal-stage no-op behavior;
 - independent original inline-loop comparisons after index/step extraction,
   malformed single-step indices, counter edge failures, and valid/invalid
-  stage and full-transform access traces.
+  stage and full-transform access traces;
+- original inline pointwise-formula comparisons across both inputs' shapes,
+  coefficient order, zero/noncanonical operands, and pointwise/full-product
+  trace boundaries;
+- 165 list/index/default combinations, several element types, negative/bignum
+  indices, and concrete primitive/inductive normalization and residue values;
+- native coefficient/root lookup success, exact reconstruction and default
+  independence, missing boundary positions, oversized lists, and transformed
+  or pointwise-produced coefficient lists;
+- four independent pointwise defaults, 36 zero-default reference comparisons
+  across input shapes, malformed-input default sensitivity in every slot, and
+  transport through full polynomial multiplication;
+- forward/inverse updated-state read traces and worker comparisons, low/high
+  fallback counterexamples, overlapping-update order, zero fuel, checked
+  selector boundaries, and combined root/coefficient default changes;
+- complete public read success, all eight stage-selector cases, both root
+  traversal orders, arbitrary/repeated schedules, root/shape failures, and
+  pass/stage output equality under changed defaults.
 
 The ACVP comparisons are regression evidence, not an exhaustive proof or
 a claim of NIST validation.
@@ -416,8 +661,11 @@ The main remaining proof obligations are:
 
 - the full 256-point normalised NTT round-trip and NTT multiplication's
   equivalence to schoolbook multiplication;
-- pointwise/full multiplication access composition and generic native-index
-  lookup/default refinement beyond the conditional NTT trace invariants;
+- the general implication from arbitrary native numeric bounds to successful
+  lookup/membership evidence beyond the checked finite domains, and dependent
+  public API guarantees beyond the conditional trace invariants;
+- checked whole-transform fallback-output equality (read-success premise
+  discharge itself is now complete);
 - the bridge between primitive `%`-based `MlKem.ModQ` and the inductive
   `CongMod` model for arbitrary inputs and the already-checked table products;
 - totality and correctness of higher-layer sampling, encoding, K-PKE, and

@@ -1,0 +1,31 @@
+mod MlKem.ArithmeticModel
+  ## Structural constants and checked congruence packaging.
+  ## No primitive arithmetic law or remainder correctness is assumed.
+
+  use Std.Nat
+
+  use Std.Equivalent
+
+  use Std.Proof.IntOrder
+
+  use MlKem.NttStages
+
+  use MlKem.ButterflyModel
+
+  @reducible
+  fn normalizer_nat() -> Nat =
+    let n512 = plus(nat256(), nat256())
+    let n1024 = plus(n512, n512)
+    let n2048 = plus(n1024, n1024)
+    plus(n2048, plus(n1024, plus(nat128(), plus(nat64(), plus(nat32(), plus(nat4(), plus(nat2(), nat1())))))))
+
+  @reducible
+  fn modulus_nat() -> Nat = S(multiply(S(plus(nat8(), nat4())), nat256()))
+
+  @reducible
+  fn quotient_nat() -> Nat = plus(nat64(), plus(nat32(), plus(nat16(), plus(nat8(), plus(nat4(), plus(nat2(), nat1()))))))
+
+  ## Construct with symbolic indices before specializing to large products.
+  fn congruence_from_difference(q: Int, x: Int, y: Int, k: Int, difference: Equivalent(Int, sub_int(x, y), multiply_int(q, k))) -> CongMod(q, x, y) = CongWitness(k, difference)
+
+  fn congruence_transport(q: Int, x: Int, y: Int, z: Int, same: Equivalent(Int, x, y), next: CongMod(q, y, z)) -> CongMod(q, x, z) = cong_trans(q, x, y, z, cong_from_eq(q, x, y, same), next)

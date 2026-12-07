@@ -1,0 +1,76 @@
+mod MlKem.PointwiseRefinementTest
+  ## Runtime checks complement the worker equations; they never supply premises.
+
+  use Std.Test
+
+  use Std.List
+
+  use Std.Nat
+
+  use MlKem.NttStages
+
+  use MlKem.Ntt
+
+  use MlKem.LookupDomain
+
+  use MlKem.PointwiseRefinement
+
+  fn test_four_independent_defaults_are_unobservable() -> Unit =
+    let a = coefficients(0, nat256())
+    let b = coefficients(17, nat256())
+    Std.Test.assert(all_defaults(a, b, [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [-9999, 9999, -10000000000000000000000007, 10000000000000000000000007]]))
+
+  fn test_zero_default_reference_all_shapes() -> Unit = Std.Test.assert(all_shapes(inputs(), inputs()))
+
+  fn test_first_pair_keeps_formula_and_order() -> Unit = Std.Test.assert_eq(defaults_pairs([1, 2], [3, 4], 0, nat1(), -7, 11, -13, 17), [139, 10])
+
+  fn test_zero_remaining_ignores_inputs_and_defaults() -> Unit = Std.Test.assert_eq(defaults_pairs([], [], -999, Z(), 7, 11, 13, 17), [])
+
+  fn test_missing_left_low_default_is_observable() -> Unit = Std.Test.assert_eq(defaults_pairs([], [1, 0], 0, nat1(), 7, 0, 0, 0), [7, 0])
+
+  fn test_missing_left_high_default_is_observable() -> Unit = Std.Test.assert_eq(defaults_pairs([], [1, 0], 0, nat1(), 0, 7, 0, 0), [0, 7])
+
+  fn test_missing_right_low_default_is_observable() -> Unit = Std.Test.assert_eq(defaults_pairs([1, 0], [], 0, nat1(), 0, 0, 7, 0), [7, 0])
+
+  fn test_missing_right_high_default_is_observable() -> Unit = Std.Test.assert_eq(defaults_pairs([1, 0], [], 0, nat1(), 0, 0, 0, 7), [0, 7])
+
+  fn test_odd_short_input_exposes_missing_high_default() -> Unit = Std.Test.assert_eq(defaults_pairs([1], [1, 0], 0, nat1(), 0, 17, 0, 0), [1, 17])
+
+  fn test_actual_worker_zero_defaults_on_missing_pair() -> Unit = Std.Test.assert_eq(pointwise_pairs([], [1, 0], 0, nat1()), [0, 0])
+
+  fn test_pair_selector_order_reads_entire_input() -> Unit =
+    let values = coefficients(-5, nat256())
+    Std.Test.assert_eq(selected_values(pointwise_selectors(0, nat128()), values, -9999), values)
+
+  fn test_full_product_pointwise_defaults_unobservable() -> Unit =
+    let a = coefficients(-3, nat256())
+    let b = coefficients(5, nat256())
+    Std.Test.assert_eq(poly_mul(a, b), defaults_product(a, b, -9999, 9999, -17, 23))
+
+  fn test_full_product_pointwise_defaults_zero_operand() -> Unit = Std.Test.assert_eq(poly_mul(zeros_nat(nat256()), coefficients(5, nat256())), defaults_product(zeros_nat(nat256()), coefficients(5, nat256()), 7, 11, 13, 17))
+
+  local fn coefficients(index: Int, remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [31 * index * index - 17 * index - 10000 | coefficients(index + 1, rest)]
+
+  local fn inputs() -> List(List(Int)) = [[], [1], [1, 2], coefficients(0, of_int(255)), coefficients(0, nat256()), coefficients(0, S(nat256()))]
+
+  local fn all_defaults(a: List(Int), b: List(Int), choices: List(List(Int))) -> Bool = match choices
+    [] ->
+      true
+    [defaults | rest] ->
+      match defaults
+        [da0, da1, db0, db1] ->
+          pointwise(a, b) == defaults_pairs(a, b, 0, nat128(), da0, da1, db0, db1) and all_defaults(a, b, rest)
+        _ ->
+          false
+
+  local fn all_shapes(left: List(List(Int)), right: List(List(Int))) -> Bool = match left
+    []         -> true
+    [a | rest] -> shape_row(a, right) and all_shapes(rest, right)
+
+  local fn shape_row(a: List(Int), right: List(List(Int))) -> Bool = match right
+    [] ->
+      true
+    [b | rest] ->
+      pointwise(a, b) == defaults_pairs(a, b, 0, nat128(), 0, 0, 0, 0) and shape_row(a, rest)

@@ -1,0 +1,32 @@
+proof MlKem.LookupProof
+  ## Universal native-index lookup/default refinement, polymorphic in t.
+  ##
+  ## lookup_default is a named wrapper of Std.Option.unwrap, preserving its
+  ## generic binder across source and canonical interface elaboration.
+  ## Some/None premises are checked equalities, not runtime Boolean tokens.
+  ## Numeric bounds implying Some remain a separate arithmetic obligation.
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Option
+
+  use Std.Equivalent
+
+  use MlKem.LookupModel
+
+  fn lookup_branch({t: Type}, flag: Bool, found: t, tail: t, rest: Option(t), default: t, same: Equivalent(t, tail, lookup_default(rest, default))) -> Equivalent(t, lookup_choose(flag, found, tail), lookup_default(lookup_choose_option(flag, found, rest), default)) = match flag
+    True()  -> reflexive(found)
+    False() -> same
+
+  fn nth_is_at_default({t: Type}, values: List(t), index: Int, default: t) -> Equivalent(t, nth(values, index, default), lookup_default(at(values, index), default)) = match values
+    [] ->
+      reflexive(default)
+    [head | tail] ->
+      lookup_branch(index == 0, head, nth(tail, index - 1, default), at(tail, index - 1), default, nth_is_at_default(tail, index - 1, default))
+
+  fn nth_of_some({t: Type}, values: List(t), index: Int, value: t, default: t, found: Equivalent(Option(t), at(values, index), Some(value))) -> Equivalent(t, nth(values, index, default), value) = trans(nth_is_at_default(values, index, default), cong(fn(result) -> lookup_default(result, default), found))
+
+  fn nth_of_none({t: Type}, values: List(t), index: Int, default: t, missing: Equivalent(Option(t), at(values, index), None())) -> Equivalent(t, nth(values, index, default), default) = trans(nth_is_at_default(values, index, default), cong(fn(result) -> lookup_default(result, default), missing))
+
+  fn nth_default_independent({t: Type}, values: List(t), index: Int, value: t, first: t, second: t, found: Equivalent(Option(t), at(values, index), Some(value))) -> Equivalent(t, nth(values, index, first), nth(values, index, second)) = trans(nth_of_some(values, index, value, first, found), sym(nth_of_some(values, index, value, second, found)))

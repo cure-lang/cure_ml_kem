@@ -1,0 +1,84 @@
+mod MlKem.RefinementBridgeTest
+  ## Runtime cross-checks complement, but do not supply, kernel evidence.
+
+  use Std.Test
+
+  use Std.List
+
+  use Std.Option
+
+  use Std.Nat
+
+  use Std.Int
+
+  use Std.Proof.IntOrder
+
+  use MlKem.NttStages
+
+  use MlKem.ArithmeticModel
+
+  use MlKem.ButterflyModel
+
+  use MlKem.ModQ
+
+  fn test_lookup_all_indices_and_defaults() -> Unit = Std.Test.assert(lookup_cases([[], [0], [7, 0], [7, 0, -4], coefficients(nat256())]))
+
+  fn test_lookup_string_elements() -> Unit = Std.Test.assert_eq(nth(["alpha", "beta"], 1, "missing"), unwrap(at(["alpha", "beta"], 1), "missing"))
+
+  fn test_lookup_bool_elements() -> Unit = Std.Test.assert_eq(nth([true, false], 1, true), unwrap(at([true, false], 1), true))
+
+  fn test_lookup_nested_list_elements() -> Unit = Std.Test.assert_eq(nth([[1], [2, 3]], 1, []), unwrap(at([[1], [2, 3]], 1), []))
+
+  fn test_lookup_some_equal_to_default_is_still_present() -> Unit = Std.Test.assert_eq(at([0], 0), Some(0))
+
+  fn test_lookup_empty_is_none() -> Unit = Std.Test.assert_eq(at(take([1], 0), 0), None())
+
+  fn test_lookup_negative_is_none() -> Unit = Std.Test.assert_eq(at([1, 2], -1), None())
+
+  fn test_lookup_past_end_uses_caller_default() -> Unit = Std.Test.assert_eq(nth([1, 2], 2, -99), -99)
+
+  fn test_structural_normalizer_constant() -> Unit = Std.Test.assert_eq(FromNat(normalizer_nat()), 3303)
+
+  fn test_structural_modulus_constant() -> Unit = Std.Test.assert_eq(FromNat(modulus_nat()), 3329)
+
+  fn test_structural_quotient_constant() -> Unit = Std.Test.assert_eq(FromNat(quotient_nat()), 127)
+
+  fn test_model_normalization_product_matches_primitive() -> Unit = Std.Test.assert_eq(multiply_int(3303, 128), 3303 * 128)
+
+  fn test_model_quotient_product_matches_primitive() -> Unit = Std.Test.assert_eq(multiply_int(3329, 127), 3329 * 127)
+
+  fn test_normalization_quotient_identity() -> Unit = Std.Test.assert_eq(sub_int(multiply_int(3303, 128), 1), multiply_int(3329, 127))
+
+  fn test_signed_reduction_difference() -> Unit = Std.Test.assert_eq(sub_int(mod_q(-1), -1), multiply_int(3329, 1))
+
+  fn test_native_normalization_sample() -> Unit = Std.Test.assert(native_normalization_cases([-100000000000000000000000000000000000007, -6658, -3329, -1, 0, 1, 3328, 3329, 100000000000000000000000000000000000007]))
+
+  fn test_structural_addition_and_scaling_sample() -> Unit = Std.Test.assert(add_int(FromNat(nat4()), FromNat(nat8())) == FromNat(plus(nat4(), nat8())) and scale_nat_int(nat4(), FromNat(nat8())) == FromNat(multiply(nat4(), nat8())))
+
+  local fn lookup_cases(inputs: List(List(Int))) -> Bool = match inputs
+    [] ->
+      true
+    [values | rest] ->
+      lookup_indices(values, [-100000000000000000000000000000000000007, -2, -1, 0, 1, 2, 254, 255, 256, 257, 100000000000000000000000000000000000007]) and lookup_cases(rest)
+
+  local fn lookup_indices(values: List(Int), indices: List(Int)) -> Bool = match indices
+    [] ->
+      true
+    [index | rest] ->
+      lookup_defaults(values, index, [-10000, 0, 9999]) and lookup_indices(values, rest)
+
+  local fn lookup_defaults(values: List(Int), index: Int, defaults: List(Int)) -> Bool = match defaults
+    [] ->
+      true
+    [default | rest] ->
+      nth(values, index, default) == unwrap(at(values, index), default) and lookup_defaults(values, index, rest)
+
+  local fn coefficients(remaining: Nat) -> List(Int) = match remaining
+    Z()     -> []
+    S(rest) -> [FromNat(rest) | coefficients(rest)]
+
+  local fn native_normalization_cases(values: List(Int)) -> Bool = match values
+    [] ->
+      true
+    [value | rest] ->
+      MlKem.ModQ.mul(3303, MlKem.ModQ.mul(128, value)) == mod_q(value) and native_normalization_cases(rest)

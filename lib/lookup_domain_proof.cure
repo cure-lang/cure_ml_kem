@@ -1,0 +1,110 @@
+proof MlKem.LookupDomainProof
+  ## Actual native lookups succeed over the fixed ML-KEM coefficient/root domains.
+  ## Function-table equality is definitional, not a function-extensionality axiom.
+  ## Shape premises are checked; arbitrary native-bound implications remain open.
+  use Std.Bool
+
+  use Std.List
+
+  use Std.Option
+
+  use Std.Nat
+
+  use Std.Equivalent
+
+  use Std.Proof
+
+  use Std.Proof.IntOrder
+
+  use MlKem.NttStages
+
+  use MlKem.LookupModel
+
+  use MlKem.LookupProof
+
+  use MlKem.LookupDomain
+
+  fn selectors256() -> Equivalent(List(Lookup), native_selectors(0, nat256()), structural_selectors(Z(), nat256())) = reflexive(native_selectors(0, nat256()))
+
+  fn and_both_true(left: Bool, right: Bool, lp: Equivalent(Bool, left, True()), rp: Equivalent(Bool, right, True())) -> Equivalent(Bool, left and right, True()) = match lp
+    reflexive() -> rp
+
+  fn at_nat_present(values: List(Int), index: Nat, bound: Equivalent(Bool, lt_nat(index, list_nat_len(values)), True())) -> Equivalent(Bool, present(at_nat(values, index)), True()) = match values
+    [] ->
+      match bound
+    [head | tail] ->
+      match index
+        Z()         -> reflexive(True())
+        S(previous) -> at_nat_present(tail, previous, bound)
+
+  fn lt_plus_successor(index: Nat, rest: Nat) -> Equivalent(Bool, lt_nat(index, plus(index, S(rest))), True()) = match index
+    Z()         -> reflexive(True())
+    S(previous) -> lt_plus_successor(previous, rest)
+
+  fn shape_bound(values: List(Int), index: Nat, rest: Nat, shape: Equivalent(Nat, list_nat_len(values), plus(index, S(rest)))) -> Equivalent(Bool, lt_nat(index, list_nat_len(values)), True()) = trans(cong(fn(size) -> lt_nat(index, size), shape), lt_plus_successor(index, rest))
+
+  fn structural_table_present(values: List(Int), index: Nat, remaining: Nat, shape: Equivalent(Nat, list_nat_len(values), plus(index, remaining))) -> Equivalent(Bool, all_present(structural_selectors(index, remaining), values), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      and_both_true(present(at_nat(values, index)), all_present(structural_selectors(S(index), rest), values), at_nat_present(values, index, shape_bound(values, index, rest, shape)), structural_table_present(values, S(index), rest, trans(shape, plus_succ_right(index, rest))))
+
+  fn native_coefficient_table_present(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(Bool, all_present(native_selectors(0, nat256()), values), True()) = trans(cong(fn(table) -> all_present(table, values), selectors256()), structural_table_present(values, Z(), nat256(), shape))
+
+  fn selectors128() -> Equivalent(List(Lookup), native_selectors(0, nat128()), structural_selectors(Z(), nat128())) = cong(fn(table) -> take_selectors(nat128(), table), selectors256())
+
+  fn native_root_table_present(values: List(Int), shape: Equivalent(Nat, list_nat_len(values), nat128())) -> Equivalent(Bool, all_present(native_selectors(0, nat128()), values), True()) = trans(cong(fn(table) -> all_present(table, values), selectors128()), structural_table_present(values, Z(), nat128(), shape))
+
+  fn cons_equal(a: Int, b: Int, left: List(Int), right: List(Int), head: Equivalent(Int, a, b), tail: Equivalent(List(Int), left, right)) -> Equivalent(List(Int), Cons(a, left), Cons(b, right)) = match head
+    reflexive() -> cong(fn(rest) -> Cons(a, rest), tail)
+
+  fn nth_values_are_selected(values: List(Int), index: Int, remaining: Nat, default: Int) -> Equivalent(List(Int), native_nth_values(values, index, remaining, default), selected_values(native_selectors(index, remaining), values, default)) = match remaining
+    Z() ->
+      reflexive(native_nth_values(values, index, Z(), default))
+    S(rest) ->
+      cons_equal(nth(values, index, default), lookup_default(at(values, index), default), native_nth_values(values, index + 1, rest, default), selected_values(native_selectors(index + 1, rest), values, default), nth_is_at_default(values, index, default), nth_values_are_selected(values, index + 1, rest, default))
+
+  fn and_left(left: Bool, right: Bool, both: Equivalent(Bool, left and right, True())) -> Equivalent(Bool, left, True()) = match left
+    True()  -> reflexive(True())
+    False() -> match both
+
+  fn and_right(left: Bool, right: Bool, both: Equivalent(Bool, left and right, True())) -> Equivalent(Bool, right, True()) = match left
+    True()  -> both
+    False() -> match both
+
+  fn present_default_independent(value: Option(Int), first: Int, second: Int, found: Equivalent(Bool, present(value), True())) -> Equivalent(Int, lookup_default(value, first), lookup_default(value, second)) = match value
+    None()        -> match found
+    Some(element) -> reflexive(element)
+
+  fn selected_defaults_independent(table: List(Lookup), values: List(Int), first: Int, second: Int, safe: Equivalent(Bool, all_present(table, values), True())) -> Equivalent(List(Int), selected_values(table, values, first), selected_values(table, values, second)) = match table
+    [] ->
+      reflexive(selected_values(table, values, first))
+    [lookup | rest] ->
+      let value = apply_lookup(lookup, values)
+      let head_ok = present(value)
+      let tail_ok = all_present(rest, values)
+      cons_equal(lookup_default(value, first), lookup_default(value, second), selected_values(rest, values, first), selected_values(rest, values, second), present_default_independent(value, first, second, and_left(head_ok, tail_ok, safe)), selected_defaults_independent(rest, values, first, second, and_right(head_ok, tail_ok, safe)))
+
+  fn native_defaults_independent(values: List(Int), remaining: Nat, first: Int, second: Int, safe: Equivalent(Bool, all_present(native_selectors(0, remaining), values), True())) -> Equivalent(List(Int), native_nth_values(values, 0, remaining, first), native_nth_values(values, 0, remaining, second)) = trans(nth_values_are_selected(values, 0, remaining, first), trans(selected_defaults_independent(native_selectors(0, remaining), values, first, second, safe), sym(nth_values_are_selected(values, 0, remaining, second))))
+
+  fn coefficient_defaults_independent(values: List(Int), first: Int, second: Int, shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(List(Int), native_nth_values(values, 0, nat256(), first), native_nth_values(values, 0, nat256(), second)) = native_defaults_independent(values, nat256(), first, second, native_coefficient_table_present(values, shape))
+
+  fn root_defaults_independent(values: List(Int), first: Int, second: Int, shape: Equivalent(Nat, list_nat_len(values), nat128())) -> Equivalent(List(Int), native_nth_values(values, 0, nat128(), first), native_nth_values(values, 0, nat128(), second)) = native_defaults_independent(values, nat128(), first, second, native_root_table_present(values, shape))
+
+  fn structural_reads_skip(head: Int, tail: List(Int), index: Nat, remaining: Nat, default: Int) -> Equivalent(List(Int), selected_values(structural_selectors(S(index), remaining), Cons(head, tail), default), selected_values(structural_selectors(index, remaining), tail, default)) = match remaining
+    Z() ->
+      reflexive(selected_values(structural_selectors(index, Z()), tail, default))
+    S(rest) ->
+      cons_equal(lookup_default(at_nat(tail, index), default), lookup_default(at_nat(tail, index), default), selected_values(structural_selectors(S(S(index)), rest), Cons(head, tail), default), selected_values(structural_selectors(S(index), rest), tail, default), reflexive(lookup_default(at_nat(tail, index), default)), structural_reads_skip(head, tail, S(index), rest, default))
+
+  fn structural_reconstruct(values: List(Int), default: Int) -> Equivalent(List(Int), selected_values(structural_selectors(Z(), list_nat_len(values)), values, default), values) = match values
+    [] ->
+      reflexive(selected_values(structural_selectors(Z(), Z()), values, default))
+    [head | tail] ->
+      cons_equal(head, head, selected_values(structural_selectors(S(Z()), list_nat_len(tail)), values, default), tail, reflexive(head), trans(structural_reads_skip(head, tail, Z(), list_nat_len(tail), default), structural_reconstruct(tail, default)))
+
+  fn native_reconstruct(values: List(Int), remaining: Nat, default: Int, shape: Equivalent(Nat, list_nat_len(values), remaining), tables: Equivalent(List(Lookup), native_selectors(0, remaining), structural_selectors(Z(), remaining))) -> Equivalent(List(Int), native_nth_values(values, 0, remaining, default), values) = trans(nth_values_are_selected(values, 0, remaining, default), trans(cong(fn(table) -> selected_values(table, values, default), tables), trans(cong(fn(size) -> selected_values(structural_selectors(Z(), size), values, default), sym(shape)), structural_reconstruct(values, default))))
+
+  fn coefficient_reads_reconstruct(values: List(Int), default: Int, shape: Equivalent(Nat, list_nat_len(values), nat256())) -> Equivalent(List(Int), native_nth_values(values, 0, nat256(), default), values) = native_reconstruct(values, nat256(), default, shape, selectors256())
+
+  fn root_reads_reconstruct(values: List(Int), default: Int, shape: Equivalent(Nat, list_nat_len(values), nat128())) -> Equivalent(List(Int), native_nth_values(values, 0, nat128(), default), values) = native_reconstruct(values, nat128(), default, shape, selectors128())

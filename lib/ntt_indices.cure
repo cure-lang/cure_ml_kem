@@ -59,3 +59,23 @@ mod MlKem.NttIndices
 
   @reducible
   fn inverse_stage_counter_bounds(l: Level) -> Bool = inverse_pass_counter_bounds(len(l), len_nat(l), inverse_k(l), 0, blocks_nat(l))
+
+  @reducible
+  fn pointwise_lo(i: Int) -> Int = 2 * i
+
+  @reducible
+  fn pointwise_hi(i: Int) -> Int = pointwise_lo(i) + 1
+
+  @reducible
+  fn pointwise_next_i(i: Int) -> Int = i + 1
+
+  @reducible
+  fn pointwise_pair_in_bounds(i: Int) -> Bool = pointwise_lo(i) >= 0 and pointwise_lo(i) < 256 and pointwise_hi(i) >= 0 and pointwise_hi(i) < 256
+
+  @total true
+  fn pointwise_counter_bounds(i: Int, remaining: Nat) -> Bool = match remaining
+    Z()     -> True()
+    S(rest) -> pointwise_pair_in_bounds(i) and pointwise_counter_bounds(pointwise_next_i(i), rest)
+
+  @reducible
+  fn pointwise_entry_counter_bounds() -> Bool = pointwise_counter_bounds(0, nat128())

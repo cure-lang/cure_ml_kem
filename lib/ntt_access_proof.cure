@@ -1,7 +1,7 @@
 proof MlKem.NttAccessProof
-  ## Conditional NTT access invariants, checked through actual runtime states.
+  ## Conditional NTT/multiplication access invariants through actual states.
   ##
-  ## Public transform theorems require a checked 256-coefficient length proof.
+  ## Public NTT/product theorems require checked length-256 proofs per input.
   ## Generic stage/schedule theorems additionally require 128 root entries.
   ## No premise is inferred from a runtime test or a reflection token.
   use Std.Bool
@@ -189,3 +189,46 @@ proof MlKem.NttAccessProof
   fn ntt_accesses_bounded(f: List(Int), shape: Equivalent(Nat, list_nat_len(f), nat256())) -> Equivalent(Bool, ntt_accesses_ok(f), True()) = forward_schedule_accesses_bounded(f, zetas(), forward(), shape, zetas_length())
 
   fn inv_ntt_accesses_bounded(f: List(Int), shape: Equivalent(Nat, list_nat_len(f), nat256())) -> Equivalent(Bool, inv_ntt_accesses_ok(f), True()) = inverse_schedule_accesses_bounded(f, zetas(), backward(), shape, zetas_length())
+
+  ## All 128 pairs use the shared coefficient indices 0..255.
+  fn pointwise_counters_bounded() -> Equivalent(Bool, pointwise_entry_counter_bounds(), True()) = reflexive(True())
+
+  fn pointwise_worker_step(a: List(Int), b: List(Int), i: Int, rest: Nat) -> Equivalent(List(Int), pointwise_pairs(a, b, i, S(rest)), Cons(MlKem.ModQ.add(MlKem.ModQ.mul(nth(a, pointwise_lo(i), 0), nth(b, pointwise_lo(i), 0)), MlKem.ModQ.mul(MlKem.ModQ.mul(nth(a, pointwise_hi(i), 0), nth(b, pointwise_hi(i), 0)), gamma(i))), Cons(MlKem.ModQ.add(MlKem.ModQ.mul(nth(a, pointwise_lo(i), 0), nth(b, pointwise_hi(i), 0)), MlKem.ModQ.mul(nth(a, pointwise_hi(i), 0), nth(b, pointwise_lo(i), 0))), pointwise_pairs(a, b, pointwise_next_i(i), rest)))) = pointwise_pairs.S(rest, a, b, i)
+
+  ## Apply a checked function equality before forcing symbolic pipeline values.
+  fn binary_definition_at(a: List(Int), b: List(Int), actual: (List(Int), List(Int)) -> List(Int), expanded: (List(Int), List(Int)) -> List(Int), same: Equivalent((List(Int), List(Int)) -> List(Int), actual, expanded)) -> Equivalent(List(Int), actual(a, b), expanded(a, b)) = cong(fn(operation) -> operation(a, b), same)
+
+  fn pointwise_definition(a: List(Int), b: List(Int)) -> Equivalent(List(Int), pointwise(a, b), pointwise_pairs(a, b, 0, nat128())) = binary_definition_at(a, b, pointwise, fn(left, right) -> pointwise_pairs(left, right, 0, nat128()), reflexive(pointwise))
+
+  ## Definition coupling only, not equivalence to schoolbook multiplication.
+  fn poly_mul_pipeline_definition(a: List(Int), b: List(Int)) -> Equivalent(List(Int), poly_mul(a, b), scale(inv_ntt(pointwise(ntt(a), ntt(b))), MlKem.ModQ.inv(128))) = binary_definition_at(a, b, poly_mul, fn(left, right) -> scale(inv_ntt(pointwise(ntt(left), ntt(right))), MlKem.ModQ.inv(128)), reflexive(poly_mul))
+
+  fn pointwise_access_step(a: List(Int), b: List(Int), pair: Bool, tail: Bool, a_shape: Equivalent(Nat, list_nat_len(a), nat256()), b_shape: Equivalent(Nat, list_nat_len(b), nat256()), current: Equivalent(Bool, pair, True()), next: Equivalent(Bool, tail, True())) -> Equivalent(Bool, list_has_length(a, nat256()) and (list_has_length(b, nat256()) and (pair and tail)), True()) = and_true(list_has_length(a, nat256()), list_has_length(b, nat256()) and (pair and tail), shape_from_length(a, nat256(), a_shape), and_true(list_has_length(b, nat256()), pair and tail, shape_from_length(b, nat256(), b_shape), and_true(pair, tail, current, next)))
+
+  fn pointwise_accesses_bounded(a: List(Int), b: List(Int), i: Int, remaining: Nat, a_shape: Equivalent(Nat, list_nat_len(a), nat256()), b_shape: Equivalent(Nat, list_nat_len(b), nat256()), bounds: Equivalent(Bool, pointwise_counter_bounds(i, remaining), True())) -> Equivalent(Bool, pointwise_accesses_ok(a, b, i, remaining), True()) = match remaining
+    Z() ->
+      reflexive(True())
+    S(rest) ->
+      let pair = pointwise_pair_in_bounds(i)
+      let tail_bounds = pointwise_counter_bounds(pointwise_next_i(i), rest)
+      let tail = pointwise_accesses_ok(a, b, pointwise_next_i(i), rest)
+      let current = and_left_true(pair, tail_bounds, bounds)
+      let next = pointwise_accesses_bounded(a, b, pointwise_next_i(i), rest, a_shape, b_shape, and_right_true(pair, tail_bounds, bounds))
+      pointwise_access_step(a, b, pair, tail, a_shape, b_shape, current, next)
+
+  fn pointwise_entry_accesses_bounded(a: List(Int), b: List(Int), a_shape: Equivalent(Nat, list_nat_len(a), nat256()), b_shape: Equivalent(Nat, list_nat_len(b), nat256())) -> Equivalent(Bool, pointwise_accesses_ok(a, b, 0, nat128()), True()) = pointwise_accesses_bounded(a, b, 0, nat128(), a_shape, b_shape, pointwise_counters_bounded())
+
+  ## Compose actual transform/product intermediate shapes; scaling is structural.
+  fn poly_mul_accesses_bounded(a: List(Int), b: List(Int), a_shape: Equivalent(Nat, list_nat_len(a), nat256()), b_shape: Equivalent(Nat, list_nat_len(b), nat256())) -> Equivalent(Bool, poly_mul_accesses_ok(a, b), True()) =
+    let a_hat = ntt(a)
+    let b_hat = ntt(b)
+    let prod = pointwise(a_hat, b_hat)
+    let a_trace = ntt_accesses_ok(a)
+    let b_trace = ntt_accesses_ok(b)
+    let pair_trace = pointwise_accesses_ok(a_hat, b_hat, 0, nat128())
+    let inverse_trace = inv_ntt_accesses_ok(prod)
+    let a_hat_shape = trans(ntt_length(a), a_shape)
+    let b_hat_shape = trans(ntt_length(b), b_shape)
+    let pair_safe = pointwise_entry_accesses_bounded(a_hat, b_hat, a_hat_shape, b_hat_shape)
+    let inverse_safe = inv_ntt_accesses_bounded(prod, pointwise_length(a_hat, b_hat))
+    and_true(a_trace, b_trace and (pair_trace and inverse_trace), ntt_accesses_bounded(a, a_shape), and_true(b_trace, pair_trace and inverse_trace, ntt_accesses_bounded(b, b_shape), and_true(pair_trace, inverse_trace, pair_safe, inverse_safe)))
