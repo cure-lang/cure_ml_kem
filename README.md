@@ -1,6 +1,6 @@
 # cure-ml-kem
 
-**Version 0.2.0.** An ML-KEM implementation written in
+**Version 0.3.0.** An ML-KEM implementation written in
 [Cure](https://github.com/cure-lang/cure-lang), with kernel-checked proofs
 of selected NTT properties and a runtime conformance-test suite.
 
@@ -11,10 +11,12 @@ The bundled official ACVP vectors reproduce ciphertexts, shared secrets,
 and decapsulation results for all three parameter sets.
 
 **This is not a fully verified ML-KEM implementation or a cryptographic
-security certification.** The proofs cover schedules, selected bounds,
-termination, and butterfly algebra; they do not yet connect all of those
-results into an end-to-end theorem for the executable KEM. No constant-time
-or side-channel-resistance guarantee is made.
+security certification.** The proofs cover schedules, bounds, list shapes,
+termination, the generated root table, conditional access traces,
+lookup and worker fallback refinement, complete public-schedule read success,
+concrete `ModQ` congruence bridges, and butterfly algebra; they do not yet
+connect all of those results into an end-to-end theorem for the executable KEM.
+No constant-time or side-channel-resistance guarantee is made.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history and
 [ASSESSMENT.md](ASSESSMENT.md) for the detailed proof inventory.
@@ -165,8 +167,9 @@ parameters. Every parameter set produces a 32-byte shared secret.
 
 The algorithms are written in Cure and compile to BEAM. There is no
 foreign ML-KEM or NTT implementation hidden behind a NIF. Byte operations
-use the standard library and Erlang bitwise operations; hash/XOF primitives
-and random bytes are delegated to OTP `:crypto`.
+use the standard library and Cure's kernel-computable integer bitwise
+operators (which compile to Erlang BIFs); hash/XOF primitives and random
+bytes are delegated to OTP `:crypto`.
 
 | Source | Module | Responsibility |
 |---|---|---|
@@ -196,6 +199,7 @@ and random bytes are delegated to OTP `:crypto`.
 | `lib/vectors.cure` | `MlKem.Vectors` | Embedded NIST ACVP data |
 | `lib/demo.cure` | `MlKem.Demo` | Runnable demonstration |
 | `test/` | `Std.Test` suites | Runtime regression and reference-vector checks |
+| `scripts/` | Bounded validation tooling | Resource-bounded partitioned builds, proof export, and snapshot-integrity tests |
 
 Important implementation choices:
 
@@ -225,8 +229,8 @@ There are **206 authored equality theorems in ten `proof` containers**:
 41 in `MlKem.NttProof`, 11 in `MlKem.ButterflyProof`, 3 in
 `MlKem.NttRootProof`, 36 in `MlKem.NttAccessProof`, 5 in
 `MlKem.LookupProof`, 18 in `MlKem.ArithmeticProof`, 23 in
-`MlKem.LookupDomainProof`, 9 in `MlKem.PointwiseRefinementProof`, and 28 in
-`MlKem.NttRefinementProof`, plus 32 in `MlKem.ScheduleReadProof`.
+`MlKem.LookupDomainProof`, 9 in `MlKem.PointwiseRefinementProof`, 28 in
+`MlKem.NttRefinementProof`, and 32 in `MlKem.ScheduleReadProof`.
 Additional checked ring and `CongMod` lemmas live in the ordinary
 `MlKem.ButterflyModel`, `MlKem.ArithmeticModel`, and `MlKem.ModQBridge`
 modules; they are not included in that count.
