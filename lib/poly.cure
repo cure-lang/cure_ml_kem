@@ -22,11 +22,8 @@ mod MlKem.Poly
   ## ```
 
   use Std.List
-
   use MlKem.ModQ
-
   use MlKem.Bits
-
   use MlKem.Ntt
 
   ## The number of coefficients in a polynomial.

@@ -3,17 +3,11 @@ mod MlKem.NttRefinement
   ## No running NTT worker is replaced; only reference read defaults vary.
 
   use Std.Bool
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.ModQ
-
   use MlKem.NttIndices
-
   use MlKem.Ntt
-
   use MlKem.LookupDomain
 
   @reducible

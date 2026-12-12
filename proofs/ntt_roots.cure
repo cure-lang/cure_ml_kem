@@ -6,15 +6,10 @@ mod MlKem.NttRoots
   ## primitive modular arithmetic to the inductive `CongMod` model.
 
   use Std.Bool
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.ModQ
-
   use MlKem.Ntt
-
   use MlKem.NttStages
 
   ## Candidate snapshot; the root proof must establish equality to `zetas()`.

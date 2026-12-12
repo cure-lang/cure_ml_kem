@@ -3,35 +3,20 @@ proof MlKem.PointwiseRefinementProof
   ## Checked successful-read/shape evidence is required; malformed inputs are not guarded.
   ## This is not field arithmetic correctness or schoolbook multiplication equivalence.
   use Std.Bool
-
   use Std.List
-
   use Std.Option
-
   use Std.Nat
-
   use Std.Equivalent
-
   use MlKem.ModQ
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
-
   use MlKem.Ntt
-
   use MlKem.LookupModel
-
   use MlKem.LookupProof
-
   use MlKem.LookupDomain
-
   use MlKem.LookupDomainProof
-
   use MlKem.NttProof
-
   use MlKem.NttAccessProof
-
   use MlKem.PointwiseRefinement
 
   fn pointwise_selector_schedule() -> Equivalent(List(Lookup), pointwise_selectors(0, nat128()), native_selectors(0, nat256())) = reflexive(native_selectors(0, nat256()))

@@ -6,13 +6,9 @@ mod MlKem.Demo
   ## IND-CCA2 secure.
 
   use Std.Io
-
   use Std.List
-
   use MlKem.Bits
-
   use MlKem
-
   use MlKem.Vectors
 
   ## Entry point for `cure run lib/demo.cure`.

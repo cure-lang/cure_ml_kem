@@ -4,17 +4,11 @@ mod MlKem.NttFuelTest
   ## They are runtime equivalence checks, not proofs about the opaque FFI.
 
   use Std.Test
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.ModQ
-
   use MlKem.Ntt
-
   use MlKem.NttStages
-
   use MlKem.NttRoots
 
   fn test_stage_fuel_tables_agree_with_legacy_conversion() -> Unit = Std.Test.assert(fuels_agree(levels()))

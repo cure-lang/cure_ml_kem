@@ -3,19 +3,12 @@ mod MlKem.PointwiseAccessTest
   ## It does not call the new pointwise index/cursor helpers.
 
   use Std.Test
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.ModQ
-
   use MlKem.Ntt
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
-
   use MlKem.NttAccess
 
   fn test_pointwise_original_formula_all_input_shapes() -> Unit = Std.Test.assert(all_reference_cases(inputs(), inputs()))

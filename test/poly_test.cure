@@ -1,12 +1,8 @@
 mod MlKem.Poly.Test
   use Std.Test
-
   use Std.List
-
   use MlKem.ModQ
-
   use MlKem.Bits
-
   use MlKem.Poly
 
   ## A deterministic sample polynomial.

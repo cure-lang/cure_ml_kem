@@ -3,7 +3,6 @@ mod MlKem.LookupModel
   ## No replacement lookup algorithm or arithmetic assumptions are introduced.
 
   use Std.Bool
-
   use Std.Option
 
   ## Keep the generic binder explicit in the published function interface.

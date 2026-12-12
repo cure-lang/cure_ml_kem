@@ -11,7 +11,6 @@ mod MlKem.Vectors
   ## Fujisaki-Okamoto transform -- against the reference output.
 
   use Std.List
-
   use MlKem.Bits
 
   ## ML-KEM-512: message `m`.

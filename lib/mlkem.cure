@@ -34,15 +34,10 @@ mod MlKem
   ## ```
 
   use Std.List
-
   use MlKem.Bits
-
   use MlKem.ModQ
-
   use MlKem.Poly
-
   use MlKem.Sample
-
   use MlKem.Kpke
 
   ## The ML-KEM parameter sets, re-exported for callers.

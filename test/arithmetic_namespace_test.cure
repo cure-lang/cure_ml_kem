@@ -2,7 +2,6 @@ mod MlKem.ArithmeticNamespaceTest
   ## Explicit modular arithmetic must win over ambient integer helpers.
 
   use Std.Test
-
   use MlKem.ModQ
 
   fn test_add_is_modular() -> Unit = Std.Test.assert_eq(add(3328, 2), 1)

@@ -1,18 +1,11 @@
 mod MlKem.NttAccessTest
   use Std.Test
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.ModQ
-
   use MlKem.NttStages
-
   use MlKem.NttRoots
-
   use MlKem.NttIndices
-
   use MlKem.NttAccess
 
   fn test_forward_counter_stages() -> Unit = Std.Test.assert(forward_counters(levels()))

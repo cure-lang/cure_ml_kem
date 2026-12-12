@@ -1,14 +1,9 @@
 mod MlKem.Ntt.Test
   use Std.Test
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.ModQ
-
   use MlKem.Ntt
-
   use MlKem.NttStages
 
   ## Schoolbook multiplication in Z_q[x]/(x^256 + 1), the ground truth the

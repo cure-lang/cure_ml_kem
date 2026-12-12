@@ -1,16 +1,10 @@
 mod MlKem.NttRootsTest
   use Std.Test
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.Bits
-
   use MlKem.Ntt
-
   use MlKem.NttStages
-
   use MlKem.NttRoots
 
   fn test_generated_root_snapshot() -> Unit = Std.Test.assert_eq(zetas(), root_table_snapshot())

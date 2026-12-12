@@ -2,23 +2,14 @@ mod MlKem.RefinementBridgeTest
   ## Runtime cross-checks complement, but do not supply, kernel evidence.
 
   use Std.Test
-
   use Std.List
-
   use Std.Option
-
   use Std.Nat
-
   use Std.Int
-
   use Std.Proof.IntOrder
-
   use MlKem.NttStages
-
   use MlKem.ArithmeticModel
-
   use MlKem.ButterflyModel
-
   use MlKem.ModQ
 
   fn test_lookup_all_indices_and_defaults() -> Unit = Std.Test.assert(lookup_cases([[], [0], [7, 0], [7, 0, -4], coefficients(nat256())]))

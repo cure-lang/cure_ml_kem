@@ -8,11 +8,8 @@ mod MlKem.NttProofTest
   ## for the proof.
 
   use Std.Test
-
   use Std.Nat
-
   use MlKem.NttStages
-
   use MlKem.NttProof
 
   ## The forward transform walks seven levels.

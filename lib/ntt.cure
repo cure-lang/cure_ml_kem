@@ -24,17 +24,11 @@ mod MlKem.Ntt
   ## runtime with `ModQ.pow` rather than hard-coding 128 constants.
 
   use Std.Bool
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.ModQ
-
   use MlKem.Bits
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
 
   ## The ring degree: `x^256 + 1`.

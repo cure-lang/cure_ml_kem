@@ -26,15 +26,10 @@ mod MlKem.Kpke
   ## `A_hat` when `t = A*s + e` is written with row vectors.
 
   use Std.List
-
   use MlKem.ModQ
-
   use MlKem.Bits
-
   use MlKem.Poly
-
   use MlKem.Ntt
-
   use Std.Binary
 
   ## `Bits.cat/2` under a distinct name.

@@ -4,9 +4,7 @@ mod MlKem.NttIndices
   ## Root zero exists, but the FIPS stage slices consume only entries 1..127.
 
   use Std.Bool
-
   use Std.Nat
-
   use MlKem.NttStages
 
   @reducible

@@ -2,17 +2,11 @@ mod MlKem.LookupDomainTest
   ## These exercise the actual standard-library lookups, not proof tokens.
 
   use Std.Test
-
   use Std.List
-
   use Std.Nat
-
   use Std.Int
-
   use MlKem.NttStages
-
   use MlKem.Ntt
-
   use MlKem.LookupDomain
 
   fn test_coefficient_native_lookups_present() -> Unit = Std.Test.assert(all_present(native_selectors(0, nat256()), coefficients(nat256())))

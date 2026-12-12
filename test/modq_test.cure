@@ -1,6 +1,5 @@
 mod MlKem.ModQ.Test
   use Std.Test
-
   use MlKem.ModQ
 
   fn test_q() -> Unit = Std.Test.assert_eq(q(), 3329)

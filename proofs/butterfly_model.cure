@@ -9,13 +9,9 @@ mod MlKem.ButterflyModel
   ## proved for all integer inputs and checked by the kernel.
 
   use Std.Nat
-
   use Std.Int
-
   use Std.Equivalent
-
   use Std.Proof.IntOrder
-
   use MlKem.NttStages
 
   # -- Integer subtraction and butterfly definitions ---------------------------

@@ -20,23 +20,14 @@ proof MlKem.NttProof
   ## modular laws and butterfly invariants still need proofs. See
   ## `ASSESSMENT.md` for the remaining obligations.
   use Std.Bool
-
   use Std.Equivalent
-
   use Std.List
-
   use Std.Nat
-
   use Std.Int
-
   use Std.Proof
-
   use Std.Proof.Math
-
   use MlKem.ModQ
-
   use MlKem.NttStages
-
   use MlKem.Ntt
 
   ## Both concrete schedules contain exactly seven stages.

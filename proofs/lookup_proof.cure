@@ -6,13 +6,9 @@ proof MlKem.LookupProof
   ## Some/None premises are checked equalities, not runtime Boolean tokens.
   ## Numeric bounds implying Some remain a separate arithmetic obligation.
   use Std.Bool
-
   use Std.List
-
   use Std.Option
-
   use Std.Equivalent
-
   use MlKem.LookupModel
 
   fn lookup_branch({t: Type}, flag: Bool, found: t, tail: t, rest: Option(t), default: t, same: Equivalent(t, tail, lookup_default(rest, default))) -> Equivalent(t, lookup_choose(flag, found, tail), lookup_default(lookup_choose_option(flag, found, rest), default)) = match flag

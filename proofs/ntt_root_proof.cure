@@ -4,15 +4,10 @@ proof MlKem.NttRootProof
   ## This does not establish the universal primitive-ModQ/CongMod bridge,
   ## valid runtime worker accesses, or full transform correctness.
   use Std.Bool
-
   use Std.List
-
   use Std.Equivalent
-
   use MlKem.Ntt
-
   use MlKem.NttStages
-
   use MlKem.NttRoots
 
   ## All 128 entries agree with the executable bit-reversal/power generator.

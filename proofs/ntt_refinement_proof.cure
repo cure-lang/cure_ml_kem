@@ -3,33 +3,19 @@ proof MlKem.NttRefinementProof
   ## Membership and successful-read premises are checked, not runtime tokens.
   ## Whole-schedule premise discharge and universal primitive arithmetic remain open.
   use Std.Bool
-
   use Std.List
-
   use Std.Option
-
   use Std.Nat
-
   use Std.Equivalent
-
   use Std.Proof.IntOrder
-
   use MlKem.ModQ
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
-
   use MlKem.Ntt
-
   use MlKem.LookupModel
-
   use MlKem.LookupProof
-
   use MlKem.LookupDomain
-
   use MlKem.LookupDomainProof
-
   use MlKem.NttRefinement
 
   fn selector_table_length(index: Int, remaining: Nat) -> Equivalent(Nat, list_nat_len(native_selectors(index, remaining)), remaining) = match remaining

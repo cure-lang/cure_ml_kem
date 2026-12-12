@@ -3,13 +3,9 @@ mod MlKem.LookupDomain
   ## The native table stores the actual Std.List.at functions at each index.
 
   use Std.Bool
-
   use Std.List
-
   use Std.Option
-
   use Std.Nat
-
   use MlKem.LookupModel
 
   type Lookup = MkLookup((List(Int)) -> Option(Int))

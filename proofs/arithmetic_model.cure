@@ -3,13 +3,9 @@ mod MlKem.ArithmeticModel
   ## No primitive arithmetic law or remainder correctness is assumed.
 
   use Std.Nat
-
   use Std.Equivalent
-
   use Std.Proof.IntOrder
-
   use MlKem.NttStages
-
   use MlKem.ButterflyModel
 
   @reducible

@@ -6,15 +6,10 @@ mod MlKem.ModQBridge
   ## The universal primitive signed-remainder refinement remains open.
 
   use Std.Equivalent
-
   use Std.Proof.IntOrder
-
   use MlKem.ModQ
-
   use MlKem.ButterflyModel
-
   use MlKem.ArithmeticModel
-
   use MlKem.ArithmeticProof
 
   fn normalization_congruence() -> CongMod(3329, multiply_int(3303, 128), 1) = congruence_from_difference(3329, multiply_int(3303, 128), 1, 127, normalization_difference())

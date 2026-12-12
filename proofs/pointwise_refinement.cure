@@ -3,17 +3,11 @@ mod MlKem.PointwiseRefinement
   ## Only its four lookup defaults are parameters; runtime NTT code is unchanged.
 
   use Std.List
-
   use Std.Nat
-
   use MlKem.ModQ
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
-
   use MlKem.Ntt
-
   use MlKem.LookupDomain
 
   @reducible

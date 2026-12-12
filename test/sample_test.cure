@@ -1,12 +1,8 @@
 mod MlKem.Sample.Test
   use Std.Test
-
   use Std.List
-
   use MlKem.Bits
-
   use MlKem.ModQ
-
   use MlKem.Sample
 
   ## "abc" as a byte string.

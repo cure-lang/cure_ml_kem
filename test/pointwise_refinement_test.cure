@@ -2,17 +2,11 @@ mod MlKem.PointwiseRefinementTest
   ## Runtime checks complement the worker equations; they never supply premises.
 
   use Std.Test
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.NttStages
-
   use MlKem.Ntt
-
   use MlKem.LookupDomain
-
   use MlKem.PointwiseRefinement
 
   fn test_four_independent_defaults_are_unobservable() -> Unit =

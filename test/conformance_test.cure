@@ -8,11 +8,8 @@ mod MlKem.Conformance.Test
   ## Fujisaki-Okamoto transform simultaneously.
 
   use Std.Test
-
   use MlKem.Bits
-
   use MlKem
-
   use MlKem.Vectors
 
   # -- ML-KEM-512 -------------------------------------------------------------

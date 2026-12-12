@@ -12,15 +12,10 @@ mod MlKem.NttAccess
   ## each input; they do not establish multiplication's functional correctness.
 
   use Std.Bool
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
-
   use MlKem.Ntt
 
   @reducible

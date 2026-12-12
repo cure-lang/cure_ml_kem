@@ -3,31 +3,18 @@ proof MlKem.ScheduleReadProof
   ## Quantified selector safety is reapplied after every actual update.
   ## No primitive arithmetic law or functional NTT/KEM correctness is assumed.
   use Std.Bool
-
   use Std.List
-
   use Std.Nat
-
   use Std.Equivalent
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
-
   use MlKem.Ntt
-
   use MlKem.NttProof
-
   use MlKem.NttAccessProof
-
   use MlKem.LookupDomain
-
   use MlKem.LookupDomainProof
-
   use MlKem.NttRefinement
-
   use MlKem.NttRefinementProof
-
   use MlKem.ScheduleRead
 
   fn append_safe(left: List(Lookup), right: List(Lookup), values: List(Int), lp: Equivalent(Bool, all_present(left, values), True()), rp: Equivalent(Bool, all_present(right, values), True())) -> Equivalent(Bool, all_present(selector_append(left, right), values), True()) = match left

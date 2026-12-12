@@ -2,13 +2,9 @@ mod MlKem.ButterflyProofTest
   ## Runtime checks accompanying `MlKem.ButterflyModel` and `MlKem.ButterflyProof`.
 
   use Std.Test
-
   use MlKem.ModQ
-
   use MlKem.NttStages
-
   use MlKem.ButterflyModel
-
   use MlKem.ButterflyProof
 
   fn test_butterfly_hi_matches_doubling() -> Unit =

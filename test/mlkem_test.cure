@@ -1,10 +1,7 @@
 mod MlKem.Test
   use Std.Test
-
   use Std.List
-
   use MlKem.Bits
-
   use MlKem
 
   ## A deterministic 32-byte seed: byte i is (s * 7 + i * 13) mod 256.

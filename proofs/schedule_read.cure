@@ -3,19 +3,12 @@ mod MlKem.ScheduleRead
   ## Runtime transforms are unchanged; fallback references stop at pass/stage scope.
 
   use Std.Bool
-
   use Std.List
-
   use Std.Nat
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
-
   use MlKem.Ntt
-
   use MlKem.LookupDomain
-
   use MlKem.NttRefinement
 
   @reducible

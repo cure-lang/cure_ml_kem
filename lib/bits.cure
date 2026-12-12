@@ -11,9 +11,7 @@ mod MlKem.Bits
   ## rather than `band`, which the lexer reserves for bitstring segments).
 
   use Std.Binary
-
   use Std.List
-
   use Std.Tuple
 
   ## Bitwise AND -- `erlang:band/2`.

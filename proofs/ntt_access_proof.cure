@@ -5,23 +5,14 @@ proof MlKem.NttAccessProof
   ## Generic stage/schedule theorems additionally require 128 root entries.
   ## No premise is inferred from a runtime test or a reflection token.
   use Std.Bool
-
   use Std.List
-
   use Std.Nat
-
   use Std.Equivalent
-
   use MlKem.NttStages
-
   use MlKem.NttIndices
-
   use MlKem.Ntt
-
   use MlKem.NttProof
-
   use MlKem.ModQ
-
   use MlKem.NttAccess
 
   fn forward_counters_bounded(l: Level) -> Equivalent(Bool, forward_stage_counter_bounds(l), True()) = match l

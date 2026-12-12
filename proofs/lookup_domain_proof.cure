@@ -3,25 +3,15 @@ proof MlKem.LookupDomainProof
   ## Function-table equality is definitional, not a function-extensionality axiom.
   ## Shape premises are checked; arbitrary native-bound implications remain open.
   use Std.Bool
-
   use Std.List
-
   use Std.Option
-
   use Std.Nat
-
   use Std.Equivalent
-
   use Std.Proof
-
   use Std.Proof.IntOrder
-
   use MlKem.NttStages
-
   use MlKem.LookupModel
-
   use MlKem.LookupProof
-
   use MlKem.LookupDomain
 
   fn selectors256() -> Equivalent(List(Lookup), native_selectors(0, nat256()), structural_selectors(Z(), nat256())) = reflexive(native_selectors(0, nat256()))

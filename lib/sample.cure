@@ -20,11 +20,8 @@ mod MlKem.Sample
   ## general-purpose generator.
 
   use Std.List
-
   use MlKem.ModQ
-
   use MlKem.Bits
-
   use MlKem.Poly
 
   # -- Hash primitives --------------------------------------------------------

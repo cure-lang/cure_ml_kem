@@ -21,13 +21,9 @@ proof MlKem.ButterflyProof
   ## `normalise_factor_mod`) live in `MlKem.ButterflyModel` because a `proof`
   ## container admits only `Equivalent` bindings.
   use Std.Equivalent
-
   use Std.Proof.IntOrder
-
   use MlKem.ModQ
-
   use MlKem.NttStages
-
   use MlKem.ButterflyModel
 
   ## Universal upper butterfly round-trip: `(a + z*b) + (a - z*b) == a + a`.

@@ -2,19 +2,12 @@ proof MlKem.ArithmeticProof
   ## Structural arithmetic transport and finite primitive/model bridges.
   ## These do not assert universal laws for open primitive +, *, /, or %.
   use Std.Nat
-
   use Std.Int
-
   use Std.Equivalent
-
   use Std.Proof.IntOrder
-
   use MlKem.NttStages
-
   use MlKem.ButterflyModel
-
   use MlKem.ArithmeticModel
-
   use MlKem.ModQ
 
   fn add_nat_from_nat(n: Nat, m: Nat) -> Equivalent(Int, add_nat_succ(n, FromNat(m)), FromNat(plus(n, m))) = match n
