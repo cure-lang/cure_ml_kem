@@ -40,9 +40,39 @@ See [CHANGELOG.md](CHANGELOG.md) for release history and
   requires Elixir 1.18 or later in the 1.x series. The development
   environment used here is Elixir 1.20.4 on Erlang/OTP 29.
 
-This repository is a **Cure project**, not a Mix project: its manifest is
-`Cure.toml`, there is no `mix.exs`, and `[dependencies]` is empty. Mix
-commands below run only in the compiler checkout.
+This repository is a **dual-manifest Cure + Mix library**: `Cure.toml` drives
+the Cure CLI and proof verification (with runtime sources in `lib/` and formal
+proofs in `proofs/`), while `mix.exs` packages the library for Hex.pm and
+Elixir/Mix consumers via [`mix_cure`](https://hex.pm/packages/mix_cure).
+
+### Installing in an Elixir / Mix project
+
+Add `cure_ml_kem` to your `mix.exs` dependencies:
+
+```elixir
+def deps do
+  [
+    {:cure_ml_kem, "~> 0.3"}
+  ]
+end
+```
+
+By default, `mix_cure` compiles Cure sources using the standalone `cure`
+executable on `PATH` (or `CURE_BIN` / `$CURE_HOME/cure`). Preload the Cure
+standard library once when your application starts (and in
+`test/test_helper.exs`):
+
+```elixir
+MixCure.ensure_stdlib!()
+```
+
+Then use the `CureMlKem` Elixir facade:
+
+```elixir
+{ek, dk} = CureMlKem.keygen(:ml_kem_768)
+{shared_secret, ciphertext} = CureMlKem.encapsulate(ek, :ml_kem_768)
+^shared_secret = CureMlKem.decapsulate(dk, ciphertext, :ml_kem_768)
+```
 
 ### Build the companion compiler
 
@@ -79,17 +109,17 @@ python3 scripts/cure_bounded.py --compile-part refinement
 python3 scripts/cure_bounded.py --compile-part schedule
 
 # Check the proof statements and their implementations without emitting BEAM.
-python3 scripts/cure_bounded.py check lib/ntt_proof.cure
-python3 scripts/cure_bounded.py check lib/butterfly_proof.cure
-python3 scripts/cure_bounded.py check lib/ntt_root_proof.cure
-python3 scripts/cure_bounded.py check lib/ntt_access_proof.cure
-python3 scripts/cure_bounded.py check lib/lookup_proof.cure
-python3 scripts/cure_bounded.py check lib/arithmetic_proof.cure
-python3 scripts/cure_bounded.py check lib/modq_bridge.cure
-python3 scripts/cure_bounded.py check lib/lookup_domain_proof.cure
-python3 scripts/cure_bounded.py check lib/pointwise_refinement_proof.cure
-python3 scripts/cure_bounded.py check lib/ntt_refinement_proof.cure
-python3 scripts/cure_bounded.py check lib/schedule_read_proof.cure
+python3 scripts/cure_bounded.py check proofs/ntt_proof.cure
+python3 scripts/cure_bounded.py check proofs/butterfly_proof.cure
+python3 scripts/cure_bounded.py check proofs/ntt_root_proof.cure
+python3 scripts/cure_bounded.py check proofs/ntt_access_proof.cure
+python3 scripts/cure_bounded.py check proofs/lookup_proof.cure
+python3 scripts/cure_bounded.py check proofs/arithmetic_proof.cure
+python3 scripts/cure_bounded.py check proofs/modq_bridge.cure
+python3 scripts/cure_bounded.py check proofs/lookup_domain_proof.cure
+python3 scripts/cure_bounded.py check proofs/pointwise_refinement_proof.cure
+python3 scripts/cure_bounded.py check proofs/ntt_refinement_proof.cure
+python3 scripts/cure_bounded.py check proofs/schedule_read_proof.cure
 
 # Execute every runtime test and available doctest on a matching source snapshot.
 python3 scripts/cure_bounded.py --test-core

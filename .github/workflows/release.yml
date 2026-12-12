@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   release:
@@ -56,14 +57,19 @@ jobs:
             exit 1
           fi
 
-      - name: Verify Cure.toml version matches tag
+      - name: Verify Cure.toml and mix.exs versions match tag
         env:
           TAG: ${{ steps.tag.outputs.name }}
         run: |
           manifest_version="$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cure.toml | head -n 1)"
+          mix_version="$(sed -n 's/^[[:space:]]*@version[[:space:]]*"\([^"]*\)".*/\1/p' mix.exs | head -n 1)"
           expected="${TAG#v}"
           if [ "$manifest_version" != "$expected" ]; then
             echo "Cure.toml reports version '${manifest_version}', expected '${expected}' for tag ${TAG}" >&2
+            exit 1
+          fi
+          if [ "$mix_version" != "$expected" ]; then
+            echo "mix.exs reports version '${mix_version}', expected '${expected}' for tag ${TAG}" >&2
             exit 1
           fi
 
@@ -83,9 +89,9 @@ jobs:
       - name: Type-check proof modules (cure check)
         run: |
           shopt -s nullglob
-          proof_files=(lib/*_proof.cure)
+          proof_files=(proofs/*_proof.cure)
           if [ "${#proof_files[@]}" -eq 0 ]; then
-            echo "No lib/*_proof.cure files found" >&2
+            echo "No proofs/*_proof.cure files found" >&2
             exit 1
           fi
           for f in "${proof_files[@]}"; do
@@ -181,3 +187,13 @@ jobs:
             dist/cure_ml_kem-${{ steps.tag.outputs.name }}-beam.tar.gz
             dist/cure_ml_kem-${{ steps.tag.outputs.name }}-docs.tar.gz
             dist/SHA256SUMS
+
+      - name: Publish to Hex.pm
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        run: |
+          mix local.hex --force
+          mix local.rebar --force
+          mix deps.get
+          mix test
+          mix hex.publish --yes

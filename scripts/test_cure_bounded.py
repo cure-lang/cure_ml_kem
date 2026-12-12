@@ -41,7 +41,8 @@ class SourcePartitionTest(unittest.TestCase):
         schedule = set(BOUNDED.source_files("schedule"))
         actual = {
             path.relative_to(self.root).as_posix()
-            for path in (self.root / "lib").rglob("*.cure")
+            for folder in ("lib", "proofs")
+            for path in (self.root / folder).rglob("*.cure")
         }
         self.assertEqual(core | domain | refinement | schedule, actual)
         for path in BOUNDED.PARTITIONED_PROOFS:
@@ -90,9 +91,9 @@ class SourcePartitionTest(unittest.TestCase):
 
     def test_missing_domain_dependency_is_rejected(self):
         for part, path in [
-            ("domain", self.root / "lib/lookup_model.cure"),
-            ("refinement", self.root / "lib/ntt_refinement.cure"),
-            ("schedule", self.root / "lib/schedule_read.cure"),
+            ("domain", self.root / "proofs/lookup_model.cure"),
+            ("refinement", self.root / "proofs/ntt_refinement.cure"),
+            ("schedule", self.root / "proofs/schedule_read.cure"),
         ]:
             with self.subTest(part=part):
                 body = path.read_bytes()

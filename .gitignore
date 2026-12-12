@@ -1,6 +1,10 @@
 /_build/
+/deps/
+/doc/
 /.ragex/
 /.yoke/
 /Cure.lock
 *.beam
 *.sock
+*.tar
+erl_crash.dump

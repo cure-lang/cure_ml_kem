@@ -18,32 +18,32 @@ COMPILER = ROOT.parent / "cure-lang" / "cure"
 DEADLINE = 120
 MEMORY_GIB = 4
 DOMAIN_FILES = {
-    "lib/lookup_domain_proof.cure",
-    "lib/lookup_domain.cure",
-    "lib/lookup_proof.cure",
-    "lib/lookup_model.cure",
+    "proofs/lookup_domain_proof.cure",
+    "proofs/lookup_domain.cure",
+    "proofs/lookup_proof.cure",
+    "proofs/lookup_model.cure",
     "lib/ntt_stages.cure",
     "lib/ntt.cure",
     "lib/ntt_indices.cure",
     "lib/modq.cure",
     "lib/bits.cure",
-    "lib/ntt_proof.cure",
-    "lib/ntt_access.cure",
-    "lib/ntt_access_proof.cure",
-    "lib/pointwise_refinement.cure",
-    "lib/pointwise_refinement_proof.cure",
+    "proofs/ntt_proof.cure",
+    "proofs/ntt_access.cure",
+    "proofs/ntt_access_proof.cure",
+    "proofs/pointwise_refinement.cure",
+    "proofs/pointwise_refinement_proof.cure",
 }
-DOMAIN_PROOF = "lib/lookup_domain_proof.cure"
+DOMAIN_PROOF = "proofs/lookup_domain_proof.cure"
 REFINEMENT_FILES = (
     DOMAIN_FILES
     - {
-        "lib/pointwise_refinement.cure", "lib/pointwise_refinement_proof.cure",
-        "lib/ntt_proof.cure", "lib/ntt_access.cure", "lib/ntt_access_proof.cure",
+        "proofs/pointwise_refinement.cure", "proofs/pointwise_refinement_proof.cure",
+        "proofs/ntt_proof.cure", "proofs/ntt_access.cure", "proofs/ntt_access_proof.cure",
     }
-) | {"lib/ntt_refinement.cure", "lib/ntt_refinement_proof.cure"}
+) | {"proofs/ntt_refinement.cure", "proofs/ntt_refinement_proof.cure"}
 SCHEDULE_FILES = REFINEMENT_FILES | {
-    "lib/ntt_proof.cure", "lib/ntt_access.cure", "lib/ntt_access_proof.cure",
-    "lib/schedule_read.cure", "lib/schedule_read_proof.cure",
+    "proofs/ntt_proof.cure", "proofs/ntt_access.cure", "proofs/ntt_access_proof.cure",
+    "proofs/schedule_read.cure", "proofs/schedule_read_proof.cure",
 }
 PROOF_PARTITIONS = {
     "domain": DOMAIN_FILES,
@@ -52,14 +52,23 @@ PROOF_PARTITIONS = {
 }
 PARTITIONED_PROOFS = {
     DOMAIN_PROOF: "MlKem.LookupDomainProof",
-    "lib/pointwise_refinement_proof.cure": "MlKem.PointwiseRefinementProof",
-    "lib/ntt_refinement_proof.cure": "MlKem.NttRefinementProof",
-    "lib/schedule_read_proof.cure": "MlKem.ScheduleReadProof",
+    "proofs/pointwise_refinement_proof.cure": "MlKem.PointwiseRefinementProof",
+    "proofs/ntt_refinement_proof.cure": "MlKem.NttRefinementProof",
+    "proofs/schedule_read_proof.cure": "MlKem.ScheduleReadProof",
 }
 
 
+def all_cure_sources():
+    paths = []
+    for folder in ("lib", "proofs"):
+        root_dir = ROOT / folder
+        if root_dir.exists():
+            paths.extend(root_dir.rglob("*.cure"))
+    return sorted(paths)
+
+
 def source_files(part):
-    files = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "lib").rglob("*.cure"))
+    files = sorted(path.relative_to(ROOT).as_posix() for path in all_cure_sources())
     if part == "core":
         return [path for path in files if path not in PARTITIONED_PROOFS]
     if part in PROOF_PARTITIONS:
@@ -74,7 +83,7 @@ def source_view(part, with_tests=False):
     for path, owner in PARTITIONED_PROOFS.items():
         if not (ROOT / path).read_text().startswith(f"proof {owner}\n"):
             raise RuntimeError("Only the checked proof-only containers may be partitioned.")
-    files = sorted((ROOT / "lib").rglob("*.cure"))
+    files = all_cure_sources()
     if with_tests:
         files += sorted((ROOT / "test").rglob("*.cure"))
         if any("cure>" in (ROOT / path).read_text() for path in PARTITIONED_PROOFS):
@@ -85,7 +94,9 @@ def source_view(part, with_tests=False):
     digest = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
     view = ROOT / "_build" / "validation" / "sources" / digest / part
     selected = set(source_files(part))
-    selected.update(path for path in bodies if not path.startswith("lib/"))
+    selected.update(
+        path for path in bodies if not path.startswith(("lib/", "proofs/"))
+    )
     unexpected = {
         path.relative_to(view).as_posix() for path in view.rglob("*.cure")
     } - selected
@@ -106,7 +117,7 @@ def source_view(part, with_tests=False):
 def cold_test_view():
     view = ROOT / "_build" / "benchmarks" / f"cold-{uuid.uuid4().hex}"
     view.mkdir(parents=True, exist_ok=False)
-    files = sorted((ROOT / "lib").rglob("*.cure"))
+    files = all_cure_sources()
     files += sorted((ROOT / "test").rglob("*.cure"))
     files.append(ROOT / "Cure.toml")
     receipt = {}

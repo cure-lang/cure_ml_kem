@@ -2,6 +2,8 @@
 name = "cure_ml_kem"
 version = "0.3.0"
 edition = "2026"
+source_paths = ["lib"]
+proof_paths = ["proofs"]
 
 [dependencies]
 

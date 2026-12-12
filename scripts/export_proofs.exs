@@ -38,7 +38,7 @@ collected =
     # closure. Check this root with exactly the public API used by collect/1;
     # its imports still undergo normal dependency/interface validation.
     owner = "MlKem.ScheduleReadProof"
-    path = Path.join(collection_root, "lib/schedule_read_proof.cure")
+    path = Path.join(collection_root, "proofs/schedule_read_proof.cure")
     source = File.read!(path)
     {:ok, ast} = Cure.Compiler.parse_source(source, file: path)
 
@@ -61,7 +61,10 @@ collected =
     {:ok, %Cure.Core.Env{} = env} =
       Cure.Compiler.check_source(source,
         file: path,
-        source_roots: [Path.join(collection_root, "lib")]
+        source_roots: [
+          Path.join(collection_root, "lib"),
+          Path.join(collection_root, "proofs")
+        ]
       )
 
     definitions =
@@ -114,7 +117,8 @@ owners =
       MapSet.new(["MlKem.ScheduleReadProof"])
 
     _ ->
-      Path.wildcard(Path.join(collection_root, "lib/**/*.cure"))
+      (Path.wildcard(Path.join(collection_root, "lib/**/*.cure")) ++
+         Path.wildcard(Path.join(collection_root, "proofs/**/*.cure")))
       |> Enum.flat_map(fn path ->
         Regex.scan(~r/^proof\s+([A-Za-z0-9_.]+)/m, File.read!(path), capture: :all_but_first)
         |> List.flatten()
