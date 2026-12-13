@@ -3,6 +3,42 @@
 Notable changes to `cure_ml_kem` are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 — 2026-12-13
+
+### Added
+
+- **Full Mix and Hex.pm package support via `mix_cure`**:
+  - Added `mix.exs`, `mix.lock`, `.formatter.exs`, and standalone MIT `LICENSE`
+    so `cure_ml_kem` can be consumed directly from Elixir/Mix projects and
+    published to Hex.pm alongside the Cure registry.
+  - Added the `CureMlKem` Elixir facade (`lib/cure_ml_kem.ex`) exposing
+    `keygen/1`, `keygen_from/3`, `encapsulate/2`, `encapsulate_from/3`,
+    `decapsulate/3`, `same_bytes?/2`, and parameter-set helpers for
+    `:ml_kem_512`, `:ml_kem_768`, and `:ml_kem_1024`.
+  - Added ExUnit facade tests (`test/cure_ml_kem_test.exs`, `test/test_helper.exs`)
+    and Mix/Hex build and publish steps in `.github/workflows/ci.yml` and
+    `.github/workflows/release.yml`.
+
+### Changed
+
+- **Dedicated `proofs/` source root**:
+  - Declared `source_paths = ["lib"]` and `proof_paths = ["proofs"]` in
+    `Cure.toml` and relocated all 20 proof and proof-model modules from `lib/`
+    into `proofs/`, keeping runtime library modules cleanly separated from
+    formal proof artifacts.
+  - Updated `scripts/cure_bounded.py`, `scripts/export_proofs.exs`,
+    `scripts/test_cure_bounded.py`, and CI workflows to discover and validate
+    sources across both `lib/` and `proofs/`.
+- **Formatting and linter cleanup**:
+  - Normalized imports and whitespace across all 48 Cure source, proof, and
+    test modules to satisfy `cure fmt --check`.
+
+### Fixed
+
+- Updated `scripts/export_proofs.exs` to pass `source_roots` (`lib/` and
+  `proofs/`) to `Cure.Compiler.parse_source/2` and align the `schedule`
+  partition with `%Cure.Elab.Env{}` and `Cure.Elab.Env.to_core/1`.
+
 ## 0.3.0 — 2026-12-07
 
 ### Added

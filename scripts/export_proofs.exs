@@ -39,8 +39,14 @@ collected =
     # its imports still undergo normal dependency/interface validation.
     owner = "MlKem.ScheduleReadProof"
     path = Path.join(collection_root, "proofs/schedule_read_proof.cure")
+
+    source_roots = [
+      Path.join(collection_root, "lib"),
+      Path.join(collection_root, "proofs")
+    ]
+
     source = File.read!(path)
-    {:ok, ast} = Cure.Compiler.parse_source(source, file: path)
+    {:ok, ast} = Cure.Compiler.parse_source(source, file: path, source_roots: source_roots)
 
     proof_ast = fn recur, node ->
       case node do
@@ -58,13 +64,10 @@ collected =
 
     true = proof_ast.(proof_ast, ast)
 
-    {:ok, %Cure.Core.Env{} = env} =
+    {:ok, %Cure.Elab.Env{} = env} =
       Cure.Compiler.check_source(source,
         file: path,
-        source_roots: [
-          Path.join(collection_root, "lib"),
-          Path.join(collection_root, "proofs")
-        ]
+        source_roots: source_roots
       )
 
     definitions =
@@ -95,7 +98,7 @@ collected =
         module: owner,
         kind: :kernel_proof,
         statement: %{module: owner, theorems: theorems},
-        witness: %{schema: 1, env: env}
+        witness: %{schema: 1, env: Cure.Elab.Env.to_core(env)}
       }
     ]
   else

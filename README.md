@@ -1,6 +1,6 @@
 # cure-ml-kem
 
-**Version 0.3.0.** An ML-KEM implementation written in
+**Version 0.4.0.** An ML-KEM implementation written in
 [Cure](https://github.com/cure-lang/cure-lang), with kernel-checked proofs
 of selected NTT properties and a runtime conformance-test suite.
 
@@ -26,14 +26,11 @@ See [CHANGELOG.md](CHANGELOG.md) for release history and
 ### Requirements
 
 - The Cure compiler and its matching standard library. The current
-  development baseline is Cure **0.38.0 with the arithmetic/proof support
-  for issue #98 and kernel-replayable certificate export**. A compiler
-  reporting `0.38.0` but predating those changes is not sufficient.
-  The verified proof checkpoint uses companion compiler commit
-  `b294de415` or a compatible later revision, including head-first proof
-  solving and checked shallow defining equations. Certificate export was
-  introduced at `61cced43e`; that earlier commit alone does not include
-  the normalization fixes needed for the current proof budget.
+  development baseline is Cure **0.40.1+** (with `[project] proof_paths`
+  support, cross-root proof collection in `cure verify --strict`, and
+  cross-root `cure test` resolution, building on the issue #98 arithmetic/proof
+  support and kernel-replayable certificate export introduced in earlier
+  checkpoints).
 - Erlang/OTP with working `:crypto` support for SHA3-256, SHA3-512,
   SHAKE128, SHAKE256, `crypto:hash_xof/3`, and `crypto:strong_rand_bytes/1`.
 - Elixir and Mix when building Cure itself; Cure's compiler project
@@ -52,7 +49,7 @@ Add `cure_ml_kem` to your `mix.exs` dependencies:
 ```elixir
 def deps do
   [
-    {:cure_ml_kem, "~> 0.3"}
+    {:cure_ml_kem, "~> 0.4"}
   ]
 end
 ```
@@ -207,28 +204,29 @@ bytes are delegated to OTP `:crypto`.
 | `lib/modq.cure` | `MlKem.ModQ` | Arithmetic modulo 3329, exponentiation, compression |
 | `lib/ntt.cure` | `MlKem.Ntt` | Forward/inverse NTT and quadratic-pair multiplication |
 | `lib/ntt_stages.cure` | `MlKem.NttStages` | Shared inductive schedules and bounds predicates |
-| `lib/ntt_proof.cure` | `MlKem.NttProof` | Schedule, bounds, and zero-list length proofs |
-| `lib/ntt_roots.cure` | `MlKem.NttRoots` | Structural root-slice predicates and checked-table snapshot |
-| `lib/ntt_root_proof.cure` | `MlKem.NttRootProof` | Generated-table equality and all 127 stage root-pair products |
 | `lib/ntt_indices.cure` | `MlKem.NttIndices` | Shared executable index/cursor arithmetic and structural counter checks |
-| `lib/ntt_access.cure` | `MlKem.NttAccess` | Value-aware conditional index-range/list-shape traces |
-| `lib/ntt_access_proof.cure` | `MlKem.NttAccessProof` | Conditional NTT, pointwise, and multiplication-pipeline trace invariants |
-| `lib/butterfly_model.cure` | `MlKem.ButterflyModel` | Inductive integer algebra and modular congruence proofs |
-| `lib/butterfly_proof.cure` | `MlKem.ButterflyProof` | Exported butterfly and concrete arithmetic equalities |
-| `lib/lookup_model.cure`, `lib/lookup_proof.cure` | `MlKem.LookupModel`, `MlKem.LookupProof` | Polymorphic native-index lookup/default refinement |
-| `lib/lookup_domain.cure`, `lib/lookup_domain_proof.cure` | `MlKem.LookupDomain`, `MlKem.LookupDomainProof` | Native lookup success, default independence, and reconstruction for fixed ML-KEM domains |
-| `lib/pointwise_refinement.cure`, `lib/pointwise_refinement_proof.cure` | `MlKem.PointwiseRefinement`, `MlKem.PointwiseRefinementProof` | Actual pair-worker fallback independence and transport through polynomial multiplication |
-| `lib/ntt_refinement.cure`, `lib/ntt_refinement_proof.cure` | `MlKem.NttRefinement`, `MlKem.NttRefinementProof` | Checked lookup membership and conditional actual forward/inverse butterfly-worker fallback refinement |
-| `lib/schedule_read.cure`, `lib/schedule_read_proof.cure` | `MlKem.ScheduleRead`, `MlKem.ScheduleReadProof` | Complete public-schedule read success from entry shape, plus checked pass/stage fallback equality |
-| `lib/arithmetic_model.cure`, `lib/arithmetic_proof.cure` | `MlKem.ArithmeticModel`, `MlKem.ArithmeticProof` | Structural arithmetic transport and concrete quotient certificates |
-| `lib/modq_bridge.cure` | `MlKem.ModQBridge` | Concrete primitive/ModQ congruence bridges and model normalization |
 | `lib/poly.cure` | `MlKem.Poly` | Polynomial/vector operations and byte encoding |
 | `lib/sample.cure` | `MlKem.Sample` | Hash/XOF wrappers, rejection sampling, CBD sampling |
 | `lib/kpke.cure` | `MlKem.Kpke` | K-PKE key generation, encryption, and decryption |
 | `lib/mlkem.cure` | `MlKem` | KEM API and implicit rejection |
 | `lib/vectors.cure` | `MlKem.Vectors` | Embedded NIST ACVP data |
 | `lib/demo.cure` | `MlKem.Demo` | Runnable demonstration |
-| `test/` | `Std.Test` suites | Runtime regression and reference-vector checks |
+| `lib/cure_ml_kem.ex` | `CureMlKem` | Elixir facade for Mix/BEAM consumers |
+| `proofs/ntt_proof.cure` | `MlKem.NttProof` | Schedule, bounds, and zero-list length proofs |
+| `proofs/ntt_roots.cure` | `MlKem.NttRoots` | Structural root-slice predicates and checked-table snapshot |
+| `proofs/ntt_root_proof.cure` | `MlKem.NttRootProof` | Generated-table equality and all 127 stage root-pair products |
+| `proofs/ntt_access.cure` | `MlKem.NttAccess` | Value-aware conditional index-range/list-shape traces |
+| `proofs/ntt_access_proof.cure` | `MlKem.NttAccessProof` | Conditional NTT, pointwise, and multiplication-pipeline trace invariants |
+| `proofs/butterfly_model.cure` | `MlKem.ButterflyModel` | Inductive integer algebra and modular congruence proofs |
+| `proofs/butterfly_proof.cure` | `MlKem.ButterflyProof` | Exported butterfly and concrete arithmetic equalities |
+| `proofs/lookup_model.cure`, `proofs/lookup_proof.cure` | `MlKem.LookupModel`, `MlKem.LookupProof` | Polymorphic native-index lookup/default refinement |
+| `proofs/lookup_domain.cure`, `proofs/lookup_domain_proof.cure` | `MlKem.LookupDomain`, `MlKem.LookupDomainProof` | Native lookup success, default independence, and reconstruction for fixed ML-KEM domains |
+| `proofs/pointwise_refinement.cure`, `proofs/pointwise_refinement_proof.cure` | `MlKem.PointwiseRefinement`, `MlKem.PointwiseRefinementProof` | Actual pair-worker fallback independence and transport through polynomial multiplication |
+| `proofs/ntt_refinement.cure`, `proofs/ntt_refinement_proof.cure` | `MlKem.NttRefinement`, `MlKem.NttRefinementProof` | Checked lookup membership and conditional actual forward/inverse butterfly-worker fallback refinement |
+| `proofs/schedule_read.cure`, `proofs/schedule_read_proof.cure` | `MlKem.ScheduleRead`, `MlKem.ScheduleReadProof` | Complete public-schedule read success from entry shape, plus checked pass/stage fallback equality |
+| `proofs/arithmetic_model.cure`, `proofs/arithmetic_proof.cure` | `MlKem.ArithmeticModel`, `MlKem.ArithmeticProof` | Structural arithmetic transport and concrete quotient certificates |
+| `proofs/modq_bridge.cure` | `MlKem.ModQBridge` | Concrete primitive/ModQ congruence bridges and model normalization |
+| `test/` | `Std.Test` & ExUnit suites | 303 Cure runtime/proof tests plus 4 ExUnit `CureMlKem` facade tests |
 | `scripts/` | Bounded validation tooling | Resource-bounded partitioned builds, proof export, and snapshot-integrity tests |
 
 Important implementation choices:
@@ -648,7 +646,8 @@ The log, input hashes and JSON result remain under
 
 ## Runtime tests and remaining proof gaps
 
-The suite currently contains **303 runtime tests**:
+The suite currently contains **303 Cure runtime tests** (plus **4 ExUnit tests**
+for the `CureMlKem` Elixir facade via `mix test`):
 
 - arithmetic, compression, and byte/polynomial encoding;
 - published hash vectors, sampling, and deterministic behaviour;
@@ -720,5 +719,4 @@ Consult [ASSESSMENT.md](ASSESSMENT.md) for the theorem-by-theorem inventory.
 
 ## License
 
-MIT, as declared by the project. This repository does not currently include
-a standalone `LICENSE` file.
+MIT — see [LICENSE](LICENSE).
