@@ -2,7 +2,7 @@ defmodule CureMlKem.MixProject do
   use Mix.Project
 
   @app :cure_ml_kem
-  @version "0.4.0"
+  @version "0.4.1"
   @source_url "https://github.com/cure-lang/cure_ml_kem"
 
   def project do
