@@ -72,6 +72,7 @@ defmodule CureMlKem.MixProject do
   defp docs do
     [
       main: "readme",
+      logo: "stuff/logo.png",
       extras: [
         "README.md",
         "CHANGELOG.md": [title: "Changelog"],
