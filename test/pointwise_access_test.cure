@@ -79,4 +79,4 @@ mod MlKem.PointwiseAccessTest
       let g = gamma(i)
       let c0 = add(mul(a0, b0), mul(mul(a1, b1), g))
       let c1 = add(mul(a0, b1), mul(a1, b0))
-      [c0 | [c1 | legacy_pairs(a, b, i + 1, rest)]]
+      [c0, c1 | legacy_pairs(a, b, i + 1, rest)]

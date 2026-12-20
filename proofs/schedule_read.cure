@@ -32,7 +32,7 @@ mod MlKem.ScheduleRead
     [a | ats] ->
       match right
         []        -> []
-        [b | bts] -> [a | [b | selector_interleave(ats, bts)]]
+        [b | bts] -> [a, b | selector_interleave(ats, bts)]
 
   @reducible
   fn reorder_chunks(table: List(Lookup), width: Nat, blocks: Nat) -> List(Lookup) = match blocks
@@ -46,7 +46,7 @@ mod MlKem.ScheduleRead
     Z() ->
       []
     S(rest) ->
-      [native_selector(butterfly_lo(start, j)) | [native_selector(butterfly_hi(start, j, width)) | butterfly_selectors(start, butterfly_next_j(j), width, rest)]]
+      [native_selector(butterfly_lo(start, j)), native_selector(butterfly_hi(start, j, width)) | butterfly_selectors(start, butterfly_next_j(j), width, rest)]
 
   @reducible
   fn pass_selectors(width: Int, steps: Nat, start: Int, remaining: Nat) -> List(Lookup) = match remaining

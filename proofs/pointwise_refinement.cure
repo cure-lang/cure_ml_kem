@@ -15,13 +15,13 @@ mod MlKem.PointwiseRefinement
     Z() ->
       []
     S(rest) ->
-      [native_selector(pointwise_lo(index)) | [native_selector(pointwise_hi(index)) | pointwise_selectors(pointwise_next_i(index), rest)]]
+      [native_selector(pointwise_lo(index)), native_selector(pointwise_hi(index)) | pointwise_selectors(pointwise_next_i(index), rest)]
 
   @reducible
   fn pair_result(a0: Int, a1: Int, b0: Int, b1: Int, g: Int, tail: List(Int)) -> List(Int) =
     let c0 = MlKem.ModQ.add(MlKem.ModQ.mul(a0, b0), MlKem.ModQ.mul(MlKem.ModQ.mul(a1, b1), g))
     let c1 = MlKem.ModQ.add(MlKem.ModQ.mul(a0, b1), MlKem.ModQ.mul(a1, b0))
-    [c0 | [c1 | tail]]
+    [c0, c1 | tail]
 
   @reducible
 

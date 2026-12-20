@@ -261,7 +261,7 @@ mod MlKem.Ntt
       let g = gamma(i)
       let c0 = add(mul(a0, b0), mul(mul(a1, b1), g))
       let c1 = add(mul(a0, b1), mul(a1, b0))
-      [c0 | [c1 | pointwise_pairs(a, b, pointwise_next_i(i), rest)]]
+      [c0, c1 | pointwise_pairs(a, b, pointwise_next_i(i), rest)]
 
   ## Full polynomial multiplication in `R_q`: NTT both operands,
   ## multiply with `MultiplyNTTs`, inverse-transform, then scale by

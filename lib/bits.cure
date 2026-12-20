@@ -106,9 +106,9 @@ mod MlKem.Bits
 
   ## Worker producing the byte list for `encode12/1`.
   local fn encode12_bytes(xs: List(Int)) -> List(Int) = match xs
-    []               -> []
-    [a | [b | rest]] -> append(pack12_pair(a, b), encode12_bytes(rest))
-    [a]              -> pack12_pair(a, 0)
+    []            -> []
+    [a, b | rest] -> append(pack12_pair(a, b), encode12_bytes(rest))
+    [a]           -> pack12_pair(a, 0)
 
   ## Decode `count` 12-bit values from `b` starting at byte `off`.
   ##
@@ -123,4 +123,4 @@ mod MlKem.Bits
       []
     else ->
       let p = unpack12_pair(at(b, off + 3 * pair), at(b, off + 3 * pair + 1), at(b, off + 3 * pair + 2))
-      [p.1 | [p.2 | decode12_from(b, off, pair + 1, count)]]
+      [p.1, p.2 | decode12_from(b, off, pair + 1, count)]
